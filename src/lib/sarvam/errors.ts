@@ -11,7 +11,8 @@ export type FailureCode =
   | "bad_request"
   | "bad_response"
   | "bad_revision"
-  | "no_speech";
+  | "no_speech"
+  | "unreadable";
 
 const MESSAGES: Record<FailureCode, string> = {
   not_configured: "Live mode is not set up on this server yet. The guided demo works without it.",
@@ -25,6 +26,7 @@ const MESSAGES: Record<FailureCode, string> = {
   bad_response: "The plan that came back was not usable, so nothing was executed. Try rephrasing.",
   bad_revision: "That change could not be applied. Edit the fields below instead.",
   no_speech: "No speech was detected. Move closer to the microphone and try again.",
+  unreadable: "No text could be read in that picture. Try a sharper photo, or say it instead.",
 };
 
 const HTTP_STATUS: Record<FailureCode, number> = {
@@ -39,6 +41,7 @@ const HTTP_STATUS: Record<FailureCode, number> = {
   bad_response: 502,
   bad_revision: 422,
   no_speech: 422,
+  unreadable: 422,
 };
 
 export class SarvamFailure extends Error {
@@ -79,5 +82,6 @@ export function toFailure(error: unknown): SarvamFailure {
         return new SarvamFailure("unavailable", internal);
     }
   }
+  if (error instanceof Error && error.name === "TimeoutError") return new SarvamFailure("timeout");
   return new SarvamFailure("unavailable", error instanceof Error ? error.name : "unknown");
 }

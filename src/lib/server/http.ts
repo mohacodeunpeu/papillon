@@ -57,22 +57,27 @@ export async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-/** Turns every failure into a safe message. Details go to the server log, never to the browser. */
+/** A safe message for the browser. Details go to the server log. */
+export function describeFailure(error: unknown): { status: number; body: { error: string; code: string } } {
+  if (error instanceof SarvamFailure) {
+    console.error(`[sarvam] ${error.code} ${error.internal}`);
+    return { status: error.httpStatus, body: { error: error.message, code: error.code } };
+  }
+  if (error instanceof EngineError) {
+    return { status: error.httpStatus, body: { error: error.message, code: "engine" } };
+  }
+  if (error instanceof IllegalTransitionError) {
+    return { status: 409, body: { error: "That step is not available now.", code: "engine" } };
+  }
+  console.error("[papillon]", error instanceof Error ? error.stack : "unknown error");
+  return { status: 500, body: { error: "Something broke on our side. Try again.", code: "internal" } };
+}
+
 export async function respond(handler: () => Promise<Response>): Promise<Response> {
   try {
     return await handler();
   } catch (error) {
-    if (error instanceof SarvamFailure) {
-      console.error(`[sarvam] ${error.code} ${error.internal}`);
-      return NextResponse.json({ error: error.message, code: error.code }, { status: error.httpStatus });
-    }
-    if (error instanceof EngineError) {
-      return NextResponse.json({ error: error.message, code: "engine" }, { status: error.httpStatus });
-    }
-    if (error instanceof IllegalTransitionError) {
-      return NextResponse.json({ error: "That step is not available now.", code: "engine" }, { status: 409 });
-    }
-    console.error("[papillon]", error instanceof Error ? error.stack : "unknown error");
-    return NextResponse.json({ error: "Something broke on our side. Try again.", code: "internal" }, { status: 500 });
+    const { status, body } = describeFailure(error);
+    return NextResponse.json(body, { status });
   }
 }

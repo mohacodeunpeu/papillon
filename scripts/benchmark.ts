@@ -63,6 +63,7 @@ async function measure(request: string): Promise<Result> {
     const run = await startRun({
       ...base,
       mode: "live",
+      reading: "Reading it with Sarvam 105B",
       intention: request,
       timeZone: ZONE,
       propose: (now) => propose(createClient(), request, now, ZONE),

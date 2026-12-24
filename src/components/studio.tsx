@@ -1,22 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { DEMO_INTENTION } from "@/lib/demo";
+import { chime, VERIFIED } from "@/lib/chime";
+import { api, messageOf, type AppState } from "@/lib/client";
 import type { Action, Run, RunState } from "@/lib/domain";
-import { api, messageOf } from "@/lib/client";
-import { FirstMove } from "./first-move";
+import type { PlanProgress } from "@/lib/sarvam/plan";
+import { Composer, type Attachment } from "./composer";
 import { FocusSprint } from "./focus-sprint";
 import { LandingStory } from "./landing-story";
-import { PlanPath } from "./plan-path";
+import { Move } from "./move";
+import { OpenWork } from "./open-work";
+import { PlanReveal } from "./plan-reveal";
 import { ReceiptCard } from "./receipt-card";
 import { burstStage, setStageSpeaking, StagePlace } from "./stage/stage";
 import { Timeline } from "./timeline";
-import { MAX_SECONDS, useRecorder } from "./use-recorder";
+import { useRecorder } from "./use-recorder";
 
 /** One silent sample. Playing it during a tap lets iPhones play the spoken replies that follow. */
 const SILENCE = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
 
 const RUN_KEY = "papillon.run";
+
+/** Used when the user shows a document and says nothing about it. */
+const DOCUMENT_ONLY = "Help me deal with this document.";
 
 /** Scattered, then a chrysalis while a move waits for approval, then wings. */
 const FORM: Record<RunState, number> = {
@@ -33,10 +39,14 @@ const FORM: Record<RunState, number> = {
 type Pending = "transcribing" | "planning" | "acting" | null;
 
 export function Studio() {
-  const [live, setLive] = useState<boolean | null>(null);
+  const [state, setState] = useState<AppState | null>(null);
   const [run, setRun] = useState<Run | null>(null);
   const [heard, setHeard] = useState("");
   const [typed, setTyped] = useState("");
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [progress, setProgress] = useState<PlanProgress | null>(null);
+  /** The ranking is shown for a moment before the first move takes the screen. */
+  const [revealing, setRevealing] = useState(false);
   const [pending, setPending] = useState<Pending>(null);
   const [error, setError] = useState("");
   const [speaking, setSpeaking] = useState(false);
@@ -56,7 +66,7 @@ export function Studio() {
     let current = true;
     api
       .state()
-      .then((state) => current && setLive(state.live))
+      .then((loaded) => current && setState(loaded))
       .catch((cause: unknown) => current && setError(messageOf(cause)));
     const saved = sessionStorage.getItem(RUN_KEY);
     if (saved) {
@@ -115,7 +125,10 @@ export function Studio() {
       sessionStorage.setItem(RUN_KEY, result.id);
       setAsked(null);
       setRun(result);
-      if (result.state === "REPORT") burstStage();
+      if (result.state === "REPORT") {
+        burstStage();
+        if (!voice.current) chime(VERIFIED);
+      }
       window.scrollTo(0, 0);
       if (voice.current && result.mode === "live" && result.state !== "FAILED") void say(result);
     },
@@ -158,13 +171,20 @@ export function Studio() {
   }, [work]);
 
   const plan = useCallback(
-    async (intention: string) => {
+    async (words: string) => {
+      const intention = words.trim() || DOCUMENT_ONLY;
       setHeard(intention);
+      setProgress(null);
+      const planned = await work("planning", () => api.start(intention, attachment ?? undefined, setProgress));
       // Keep the words on screen if planning fails, so the user never has to repeat them.
-      if (!(await work("planning", () => api.start(intention)))) setTyped(intention);
+      if (!planned) return setTyped(words);
+      setRevealing(true);
+      setAttachment(null);
+      setTyped("");
     },
-    [work],
+    [attachment, work],
   );
+  const onRevealed = useCallback(() => setRevealing(false), []);
 
   const onAudio = useCallback(
     async (audio: Blob) => {
@@ -183,38 +203,54 @@ export function Studio() {
 
   const recorder = useRecorder(onAudio, setError);
 
-  const startOver = () => {
+  const goHome = () => {
     hush();
     sessionStorage.removeItem(RUN_KEY);
     voice.current = false;
     setRun(null);
-    setHeard("");
-    setTyped("");
     setError("");
+    window.scrollTo(0, 0);
+    api.state().then(setState).catch(() => undefined);
+  };
+
+  const startDemo = async () => {
+    setHeard("");
+    setProgress(null);
+    if (await work("acting", () => api.startDemo(setProgress))) setRevealing(true);
+  };
+
+  const resume = (runId: string) =>
+    void work("acting", async () => {
+      const held = await api.get(runId);
+      return held.state === "REPORT" || held.state === "FAILED" ? api.advance(runId) : held;
+    });
+
+  const settleOpenWork = async (task: () => Promise<unknown>) => {
+    setError("");
+    try {
+      await task();
+      setState(await api.state());
+    } catch (cause) {
+      setError(messageOf(cause));
+    }
   };
 
   const alert = error && (
-    <p role="alert" className="rounded-2xl border border-alarm/50 bg-dusk px-5 py-3 text-alarm">
+    <p role="alert" className="rounded-2xl border border-alarm/50 bg-dusk px-5 py-3 text-left text-alarm">
       {error}
     </p>
   );
 
-  if (pending === "planning") {
-    return (
-      <main className="mx-auto flex max-w-3xl flex-col items-center px-5 pb-24 text-center">
-        <StagePlace form={FORM.UNDERSTAND} className="h-[50svh] w-full" />
-        <p role="status" className="font-display text-3xl font-semibold sm:text-4xl">
-          Finding the one thing to do first
-        </p>
-        <blockquote className="mt-5 line-clamp-5 max-w-xl text-lg text-mist">“{heard}”</blockquote>
-      </main>
-    );
+  if (pending === "planning" || (run && revealing)) {
+    const ready = revealing ? run : null;
+    return <PlanReveal heard={ready?.intention ?? heard} progress={progress} run={ready} onDone={onRevealed} />;
   }
 
-  if (run) {
-    const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId);
+  const task = run?.tasks.find((candidate) => candidate.id === run.currentTaskId);
+  if (run && (task || run.state === "REPORT")) {
     const receipt = run.receipts.at(-1);
     const act = (job: () => Promise<Run>) => void work("acting", job);
+    const busy = pending !== null;
 
     if (run.state === "EXECUTE" && run.focus && task?.action.tool === "focus_sprint") {
       return (
@@ -224,7 +260,7 @@ export function Studio() {
             run={run}
             action={task.action}
             startedAt={run.focus.startedAt}
-            busy={pending !== null}
+            busy={busy}
             onFinish={(outcome) => act(() => api.finishSprint(run.id, outcome))}
             onAbandon={() => act(() => api.abandonSprint(run.id))}
           />
@@ -232,206 +268,198 @@ export function Studio() {
       );
     }
 
-    const state: RunState = pending === "acting" && run.state === "APPROVAL" ? "EXECUTE" : run.state;
+    const shown: RunState = pending === "acting" && run.state === "APPROVAL" ? "EXECUTE" : run.state;
+    const finished = run.tasks.filter((candidate) => candidate.status === "done").length;
+    const reported = run.state === "REPORT" && receipt;
     return (
-      <main className="mx-auto grid max-w-6xl gap-5 px-5 pb-24 lg:grid-cols-[22rem_1fr] lg:gap-16">
-        <aside className="lg:sticky lg:top-6 lg:self-start">
-          <StagePlace
-            form={FORM[state]}
-            hash={run.state === "REPORT" ? receipt?.evidence.sha256 : undefined}
-            className="h-32 w-full sm:h-48 lg:h-80"
-          />
-          <blockquote className="mt-2 line-clamp-2 text-center text-mist lg:mt-4 lg:line-clamp-none lg:text-left">
-            “{run.intention}”
-          </blockquote>
-          {run.mode === "demo" && (
-            <p className="mt-3 text-center text-sm text-pollen lg:text-left">
-              Guided demo: scripted plan, no Sarvam call, real actions.
-            </p>
-          )}
-          <div className="mt-8 hidden lg:block">
-            <Timeline state={state} events={run.events} />
-          </div>
-        </aside>
-
-        <div className="space-y-5" aria-busy={pending !== null}>
-          {alert}
-          <PlanPath run={run} />
-          {run.state === "APPROVAL" && task && (
-            <FirstMove
-              key={task.id}
-              run={run}
-              task={task}
-              busy={pending !== null}
-              onApprove={(action: Action) => act(() => api.approve(run.id, task.id, action))}
-              onSkip={() => act(() => api.skip(run.id, task.id))}
-              autoListen={asked === task.id}
-              onListen={listening}
-              onRun={onSpokenAnswer}
+      <main className="mx-auto max-w-6xl px-5 pb-52">
+        <Timeline state={shown} events={run.events} />
+        <div className="mt-4 grid gap-6 lg:mt-8 lg:grid-cols-[5fr_6fr] lg:gap-14">
+          {/* On a phone the chrysalis hangs beside the title, so the prepared result starts on the first screen. */}
+          <aside
+            className={`lg:sticky lg:top-6 lg:block lg:self-start ${reported ? "" : "grid grid-cols-[5.5rem_1fr] gap-x-4"}`}
+          >
+            <StagePlace
+              form={FORM[shown]}
+              hash={reported ? receipt.evidence.sha256 : undefined}
+              className={`w-full ${reported ? "h-[26svh] lg:h-[62svh]" : "row-span-2 h-40 lg:h-[34svh]"}`}
             />
-          )}
-          {run.state === "REPORT" && receipt && (
-            <>
-              <ReceiptCard key={receipt.id} receipt={receipt} />
-              <div className="flex flex-col gap-3 sm:flex-row">
-                {receipt.next && (
+            {run.state === "APPROVAL" && task && (
+              <div key={task.id} className="arrive mt-2 lg:mt-6">
+                <p className="font-semibold text-pollen">
+                  {run.receipts.length > 0 ? "Next move" : "First move"}
+                  {run.tasks.length > 1 && (
+                    <span className="ml-3 font-normal text-mist">
+                      {finished} of {run.tasks.length} done
+                    </span>
+                  )}
+                </p>
+                <h1 className="mt-1.5 text-2xl font-bold leading-[1.06] tracking-tight sm:text-4xl lg:text-[2.75rem]">
+                  {task.title}
+                </h1>
+                <p className="mt-2.5 max-w-prose text-mist sm:text-lg lg:mt-4">{task.reason}</p>
+                {run.source && <p className="mt-3 text-sm text-mist">Prepared from {run.source}</p>}
+              </div>
+            )}
+            {run.mode === "demo" && !reported && (
+              <p className="col-start-2 mt-2 text-sm text-pollen">Guided demo. Scripted plan, real actions.</p>
+            )}
+            {run.mode === "live" && !busy && run.state !== "FAILED" && (
+              <button type="button" className="link col-start-2 justify-self-start" onClick={() => (speaking ? hush() : void say(run))}>
+                {speaking ? "Stop the voice" : "Hear it"}
+              </button>
+            )}
+          </aside>
+
+          <div className="space-y-5" aria-busy={busy}>
+            {alert}
+            {run.state === "APPROVAL" && task && (
+              <Move
+                key={task.id}
+                run={run}
+                task={task}
+                busy={busy}
+                onApprove={(action: Action) => act(() => api.approve(run.id, task.id, action))}
+                onSkip={() => act(() => api.skip(run.id, task.id))}
+                onLater={goHome}
+                autoListen={asked === task.id}
+                onListen={listening}
+                onRun={onSpokenAnswer}
+              />
+            )}
+            {reported && (
+              <>
+                <ReceiptCard key={receipt.id} receipt={receipt} />
+                <div className="dock">
+                  <div className="dock-bar">
+                    {receipt.next ? (
+                      <>
+                        <p className="hidden min-w-0 flex-1 truncate pl-3 text-mist sm:block">
+                          Next: <span className="text-ink">{receipt.next.title}</span>
+                        </p>
+                        <button type="button" className="link px-3" onClick={goHome}>
+                          Enough for now
+                        </button>
+                        <button
+                          type="button"
+                          className="button-approve min-h-14 flex-1 sm:flex-none sm:px-8"
+                          disabled={busy}
+                          onClick={() => act(() => api.advance(run.id))}
+                        >
+                          Next move
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="hidden flex-1 pl-3 text-mist sm:block">Everything in this plan is done.</p>
+                        <button type="button" className="button-approve min-h-14 w-full sm:w-auto sm:px-8" onClick={goHome}>
+                          Start something new
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+            {run.state === "FAILED" && (
+              <section className="panel">
+                <h1 className="text-3xl font-semibold">That did not work</h1>
+                <p className="mt-2 text-mist">{run.events.at(-1)?.detail}. No receipt was issued.</p>
+                <div className="mt-6 flex flex-wrap items-center gap-5">
                   <button
                     type="button"
                     className="button-approve"
-                    disabled={pending !== null}
+                    disabled={busy}
                     onClick={() => act(() => api.advance(run.id))}
                   >
-                    Next: {receipt.next.title}
+                    Review it again
                   </button>
-                )}
-                <button type="button" className="button-plain" onClick={startOver}>
-                  {receipt.next ? "Enough for now" : "Start something new"}
-                </button>
-              </div>
-            </>
-          )}
-          {run.state === "FAILED" && (
-            <section className="panel">
-              <h2 className="text-2xl font-semibold">That did not work</h2>
-              <p className="mt-2 text-mist">{run.events.at(-1)?.detail}. No receipt was issued.</p>
-              <button
-                type="button"
-                className="button-approve mt-6"
-                disabled={pending !== null}
-                onClick={() => act(() => api.advance(run.id))}
-              >
-                Review it again
-              </button>
-            </section>
-          )}
-          <details className="lg:hidden">
-            <summary className="py-1 text-mist">Show progress</summary>
-            <div className="mt-4">
-              <Timeline state={state} events={run.events} />
-            </div>
-          </details>
-          {run.state !== "REPORT" && (
-            <div className="flex flex-wrap gap-x-6 gap-y-2">
-              <button type="button" className="py-2 text-mist underline underline-offset-4" onClick={startOver}>
-                Start over
-              </button>
-            </div>
-          )}
-          {run.mode === "live" && pending === null && run.state !== "FAILED" && (
-            <button
-              type="button"
-              className="button-plain"
-              onClick={() => (speaking ? hush() : void say(run))}
-            >
-              {speaking ? "Stop the voice" : "Hear it"}
-            </button>
-          )}
+                  <button type="button" className="link" onClick={goHome}>
+                    Keep it for later
+                  </button>
+                </div>
+              </section>
+            )}
+          </div>
         </div>
       </main>
     );
   }
 
+  const live = state?.live;
+  const quiet = !recorder.recording && pending === null;
   return (
     <main>
-      <section className="mx-auto flex min-h-[calc(100svh-5rem)] max-w-4xl flex-col items-center px-5 pb-12 text-center">
+      <section className="mx-auto flex min-h-[calc(100svh-5rem)] max-w-5xl flex-col items-center px-5 pb-16 text-center">
         <StagePlace
           form={recorder.recording ? 0.12 : pending ? 0.3 : 1}
-          className="h-[38svh] min-h-60 w-full sm:h-[44svh]"
+          className="h-[34svh] min-h-56 w-full sm:h-[42svh]"
         />
-        {recorder.recording ? (
-          <p className="font-display text-4xl font-bold tracking-tight sm:text-6xl">Let it all out.</p>
-        ) : (
+        {quiet ? (
           <>
-            <h1 className="text-5xl font-bold leading-[0.98] tracking-tight sm:text-7xl lg:text-8xl">
+            <h1 className="text-5xl font-extrabold leading-[0.95] tracking-tight sm:text-7xl lg:text-[5.5rem]">
               Don’t just plan it. <span className="text-morpho">Do it.</span>
             </h1>
             <p className="mt-5 max-w-xl text-lg text-mist">
-              Say what is weighing on you. PAPILLON prepares the first move and finishes it when you say yes.
+              Say what is weighing on you, or photograph it. PAPILLON prepares the first move and finishes it when you say
+              yes.
             </p>
           </>
+        ) : (
+          <h1 className="text-4xl font-bold tracking-tight sm:text-6xl">
+            {recorder.recording ? "Let it all out." : "One moment."}
+          </h1>
         )}
 
-        <div className="mt-8 w-full max-w-xl space-y-5">
+        <div className="mt-8 w-full max-w-2xl space-y-5">
           {alert}
           {live && (
-            <>
-              <button
-                type="button"
-                className="button-approve min-h-16 w-full text-lg sm:w-auto sm:px-12"
-                disabled={pending !== null}
-                onClick={() => {
-                  unlockAudio();
-                  if (recorder.recording) recorder.stop();
-                  else void recorder.start();
-                }}
-              >
-                {recorder.recording
-                  ? `I’m done talking (${MAX_SECONDS - recorder.seconds} s left)`
-                  : pending === "transcribing"
-                    ? "Writing down what you said"
-                    : "Start talking"}
-              </button>
-              {recorder.recording ? (
-                <div>
-                  <button
-                    type="button"
-                    className="py-2 text-mist underline underline-offset-4"
-                    onClick={recorder.cancel}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <form
-                  className="flex flex-col gap-3 text-left"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    voice.current = false;
-                    void plan(typed.trim());
-                  }}
-                >
-                  <label htmlFor="typed" className="text-sm text-mist">
-                    Or type it, in English
-                  </label>
-                  <textarea
-                    id="typed"
-                    className="field"
-                    rows={3}
-                    maxLength={2000}
-                    placeholder={DEMO_INTENTION}
-                    value={typed}
-                    onChange={(event) => setTyped(event.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="button-plain self-start"
-                    disabled={pending !== null || typed.trim().length < 3}
-                  >
-                    Find my first move
-                  </button>
-                </form>
-              )}
-            </>
+            <Composer
+              text={typed}
+              onText={setTyped}
+              attachment={attachment}
+              onAttachment={setAttachment}
+              recorder={recorder}
+              busy={pending !== null}
+              transcribing={pending === "transcribing"}
+              onMic={() => {
+                unlockAudio();
+                void recorder.start();
+              }}
+              onSubmit={() => {
+                voice.current = false;
+                void plan(typed);
+              }}
+              onError={setError}
+            />
           )}
           {live === false && (
             <p className="text-pollen">Voice is not connected on this server yet. The guided demo works now.</p>
           )}
-          {!recorder.recording && (
+          {quiet && (
             <button
               type="button"
-              className={live === false ? "button-approve" : "py-2 text-mist underline underline-offset-4"}
-              disabled={pending !== null}
-              onClick={() => void work("acting", api.startDemo)}
+              className={live === false ? "button-approve min-h-14 px-10" : "link"}
+              onClick={() => void startDemo()}
             >
               Try the guided demo
             </button>
           )}
         </div>
+
+        {quiet && state && (
+          <OpenWork
+            work={state}
+            busy={pending !== null}
+            onResume={resume}
+            onLetGo={(runId) => settleOpenWork(() => api.letGo(runId))}
+            onHappened={(runId, taskId) => settleOpenWork(() => api.followUp(runId, taskId, "happened"))}
+            onMove={(runId, taskId) => void work("acting", () => api.followUp(runId, taskId, "moved"))}
+          />
+        )}
       </section>
 
-      {!recorder.recording && pending === null && (
-        <LandingStory onStart={() => window.scrollTo({ top: 0, behavior: "smooth" })} />
-      )}
+      {quiet && <LandingStory onStart={() => window.scrollTo({ top: 0, behavior: "smooth" })} />}
     </main>
   );
 }

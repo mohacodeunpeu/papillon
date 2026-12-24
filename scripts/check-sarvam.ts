@@ -1,13 +1,15 @@
 /**
  * Calls each Sarvam API once, on its own, and prints what came back.
- * Costs well under one rupee. Needs SARVAM_API_KEY.
+ * Costs about one rupee. Needs SARVAM_API_KEY.
  */
+import { readFile } from "node:fs/promises";
 import { DEMO_INTENTION } from "@/lib/demo";
 import { buildPlan } from "@/lib/planner";
 import { createClient } from "@/lib/sarvam/client";
 import { SarvamFailure } from "@/lib/sarvam/errors";
 import { decide } from "@/lib/sarvam/decide";
-import { propose, revise } from "@/lib/sarvam/plan";
+import { planningInput, propose, revise } from "@/lib/sarvam/plan";
+import { readDocument } from "@/lib/sarvam/read-document";
 import { speak } from "@/lib/sarvam/speak";
 import { transcribe } from "@/lib/sarvam/transcribe";
 
@@ -44,12 +46,13 @@ async function main() {
     console.log("SKIP Saaras v4: no audio to transcribe");
   }
   const now = new Date();
+  let updates = 0;
   const proposal = await step(
-    "Sarvam 105B",
-    () => propose(client, DEMO_INTENTION, now, ZONE),
+    "Sarvam 105B, streamed",
+    () => propose(client, DEMO_INTENTION, now, ZONE, () => (updates += 1)),
     (proposal) => {
       const plan = buildPlan(proposal, now, ZONE);
-      return `${plan.tasks.length} tasks, ${plan.downgraded} downgraded\n${JSON.stringify(plan.tasks, null, 2)}`;
+      return `${updates} live updates, ${plan.tasks.length} tasks, ${plan.downgraded} downgraded\n${JSON.stringify(plan.tasks, null, 2)}`;
     },
   );
   const action = proposal && buildPlan(proposal, now, ZONE).tasks[0]?.action;
@@ -61,6 +64,15 @@ async function main() {
       "Sarvam 105B spoken change",
       () => revise(client, action, "Make the title shorter", now, ZONE),
       (changed) => JSON.stringify(changed),
+    );
+  }
+  const bill = new File([await readFile("public/sample-bill.jpg")], "document.jpg", { type: "image/jpeg" });
+  const text = await step("Document AI", () => readDocument(client, bill), (read) => read);
+  if (text) {
+    await step(
+      "Sarvam 105B on a document",
+      () => propose(client, planningInput("Help me deal with this document.", text), now, ZONE),
+      (plan) => JSON.stringify(buildPlan(plan, now, ZONE).tasks, null, 2),
     );
   }
   process.exitCode = failed ? 1 : 0;

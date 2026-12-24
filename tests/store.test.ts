@@ -8,6 +8,8 @@ import { SqliteStore } from "@/lib/server/sqlite-store";
 import type { Store } from "@/lib/server/store";
 
 const ZONE = "Europe/Paris";
+const receipts = async (store: Store, sessionId: string) =>
+  (await store.listRuns(sessionId)).flatMap((run) => run.receipts);
 
 function postgresStore(): Store {
   const database = new PGlite();
@@ -24,6 +26,7 @@ describe.each([
       store,
       sessionId,
       mode: "demo",
+      reading: "test",
       intention: "help",
       timeZone: ZONE,
       propose: async (now) => demoProposal(now, ZONE),
@@ -41,13 +44,13 @@ describe.each([
       action: run.tasks[0]!.action,
     });
     expect(done.state).toBe("REPORT");
-    expect(await store.listReceipts("a")).toHaveLength(1);
+    expect(await receipts(store, "a")).toHaveLength(1);
     expect(await store.getRun("b", run.id)).toBeNull();
     expect(await store.getArtifact("b", done.receipts[0]!.evidence.artifactId)).toBeNull();
 
     await store.deleteSession("a");
     expect(await store.getRun("a", run.id)).toBeNull();
-    expect(await store.listReceipts("a")).toEqual([]);
+    expect(await receipts(store, "a")).toEqual([]);
   });
 
   it("lets only one of two writers win", async () => {

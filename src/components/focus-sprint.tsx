@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { chime, TIME_IS_UP } from "@/lib/chime";
 import { api, messageOf } from "@/lib/client";
 import { MIN_SPRINT_SECONDS, type Action, type Run } from "@/lib/domain";
 import { StagePlace } from "./stage/stage";
@@ -19,28 +20,6 @@ interface Props {
 
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-
-/** Two soft notes when the time is up, for someone who is looking at their work and not at the screen. */
-function chime() {
-  try {
-    const context = new AudioContext();
-    [523.25, 783.99].forEach((pitch, index) => {
-      const note = context.createOscillator();
-      const volume = context.createGain();
-      const start = context.currentTime + index * 0.28;
-      note.frequency.value = pitch;
-      volume.gain.setValueAtTime(0, start);
-      volume.gain.linearRampToValueAtTime(0.16, start + 0.03);
-      volume.gain.exponentialRampToValueAtTime(0.001, start + 1.4);
-      note.connect(volume).connect(context.destination);
-      note.start(start);
-      note.stop(start + 1.5);
-    });
-    setTimeout(() => void context.close(), 2500);
-  } catch {
-    // Sound is optional. The screen says the same thing.
-  }
-}
 
 /** The butterfly comes out of its chrysalis as the minutes pass. The user does the work and says what they did. */
 export function FocusSprint({ run, action, startedAt, busy, onFinish, onAbandon }: Props) {
@@ -75,7 +54,7 @@ export function FocusSprint({ run, action, startedAt, busy, onFinish, onAbandon 
   useEffect(() => {
     if (!over || rung.current) return;
     rung.current = true;
-    chime();
+    chime(TIME_IS_UP);
   }, [over]);
 
   const onAudio = useCallback(async (audio: Blob) => {
@@ -96,7 +75,7 @@ export function FocusSprint({ run, action, startedAt, busy, onFinish, onAbandon 
 
   return (
     <section aria-labelledby="sprint" className="arrive mx-auto flex max-w-2xl flex-col items-center text-center">
-      <StagePlace form={0.46 + 0.54 * Math.min(1, elapsed / total)} className="h-[34svh] w-full max-w-lg sm:h-[42svh]" />
+      <StagePlace form={0.46 + 0.54 * Math.min(1, elapsed / total)} className="h-[30svh] w-full max-w-lg sm:h-[34svh]" />
       <p
         role="timer"
         aria-label="Time left"

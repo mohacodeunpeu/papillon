@@ -1,4 +1,4 @@
-import type { Receipt, Run, SavedTask, ToolName } from "../domain";
+import type { Run, SavedTask, ToolName } from "../domain";
 import type { Store, StoredArtifact, StoredRun } from "./store";
 
 type Row = Record<string, unknown>;
@@ -75,14 +75,12 @@ export class PostgresStore implements Store {
     return rows.length === 1 ? { run, version: expectedVersion + 1 } : null;
   }
 
-  async listReceipts(sessionId: string): Promise<Receipt[]> {
+  async listRuns(sessionId: string): Promise<Run[]> {
     const rows = await this.query(
       "SELECT doc FROM papillon.runs WHERE session_id = $1 ORDER BY created_at DESC LIMIT 100",
       [sessionId],
     );
-    return rows
-      .flatMap((row) => (JSON.parse(String(row.doc)) as Run).receipts)
-      .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+    return rows.map((row) => JSON.parse(String(row.doc)) as Run);
   }
 
   async putArtifact(

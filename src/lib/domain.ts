@@ -103,6 +103,20 @@ export interface Focus {
 /** Shorter than this, a sprint earns no receipt. */
 export const MIN_SPRINT_SECONDS = 20;
 
+/** What the user says about a calendar block once its time has passed. */
+export interface FollowUp {
+  answer: "happened" | "moved";
+  at: string;
+}
+
+/** Shown on the home page, so that nothing the user prepared is lost. */
+export interface OpenWork {
+  /** Plans with a move that is still waiting. */
+  held: { runId: string; mode: RunMode; title: string; waiting: number }[];
+  /** Calendar blocks that are over and have no answer yet. */
+  due: { runId: string; taskId: string; mode: RunMode; title: string; startLocal: string }[];
+}
+
 export interface Receipt {
   id: string;
   runId: string;
@@ -117,6 +131,7 @@ export interface Receipt {
   approvedAt: string;
   completedAt: string;
   next: { taskId: string; title: string } | null;
+  followUp?: FollowUp;
 }
 
 export interface Run {
@@ -125,6 +140,8 @@ export interface Run {
   state: RunState;
   timeZone: string;
   intention: string;
+  /** Name of the photo or PDF the plan was made from. The file itself is not kept. */
+  source?: string | null;
   summary: string;
   tasks: Task[];
   currentTaskId: string | null;
@@ -149,6 +166,16 @@ export interface ArtifactView {
   id: string;
   tool: ToolName;
   content: string;
+}
+
+/** Replaces one blank everywhere it appears in an action. */
+export function fillBlank(action: Action, blank: string, value: string): Action {
+  return Object.fromEntries(
+    Object.entries(action).map(([key, field]) => [
+      key,
+      typeof field === "string" && key !== "tool" ? field.replaceAll(blank, () => value) : field,
+    ]),
+  ) as Action;
 }
 
 /** Unfilled blanks such as "[your name]" that the user must resolve before approving. */

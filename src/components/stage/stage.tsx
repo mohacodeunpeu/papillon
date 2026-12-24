@@ -25,10 +25,6 @@ export const burstStage = () => {
   stage.burst = 1;
 };
 
-/** Same hue as the drawn butterfly of that receipt, as an offset from the default blue. */
-const hueOf = (hash?: string) =>
-  hash ? ((190 + (parseInt(hash.slice(0, 2), 16) / 255) * 75 - 212) * Math.PI) / 180 : 0;
-
 function currentPlace(): { place: Place; box: DOMRect } | null {
   let best: { place: Place; box: DOMRect } | null = null;
   let nearest = Infinity;
@@ -58,12 +54,13 @@ export function Stage() {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     const view = {
       x: window.innerWidth / 2, y: window.innerHeight * 0.35, scale: 60, form: 0,
-      opacity: 0, level: 0, burst: 0, hue: 0, flap: 0, lean: [0, 0] as [number, number],
+      opacity: 0, level: 0, burst: 0, flap: 0, lean: [0, 0] as [number, number],
     };
     const pointer = { x: 0, y: 0 };
     let previous = performance.now();
     let time = 0;
     let handle = 0;
+    let wings: string | undefined;
 
     const onPointer = (event: PointerEvent) => {
       pointer.x = event.clientX / window.innerWidth - 0.5;
@@ -81,7 +78,11 @@ export function Stage() {
         view.y += (box.top + box.height / 2 - view.y) * ease(9);
         view.scale += (Math.min(box.width / 2, box.height / 1.35) - view.scale) * ease(3.5);
         view.form += (place.form - view.form) * ease(1.7);
-        view.hue += (hueOf(place.hash) - view.hue) * ease(2);
+        // The wings change while they are folded or scattered, never in plain sight.
+        if (place.hash !== wings && (view.form < 0.62 || calm)) {
+          wings = place.hash;
+          renderer.become(wings);
+        }
       }
       view.opacity += ((target ? 1 : 0.25) - view.opacity) * ease(2.5);
       if (!target) view.form += (0 - view.form) * ease(1);
@@ -106,7 +107,6 @@ export function Stage() {
         burst: view.burst,
         lean: view.lean,
         opacity: view.opacity,
-        hue: view.hue * Math.max(0, view.form * 2 - 1),
       });
       handle = requestAnimationFrame(tick);
     };

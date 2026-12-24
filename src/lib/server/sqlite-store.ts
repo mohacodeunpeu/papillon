@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Receipt, Run, SavedTask, ToolName } from "../domain";
+import type { Run, SavedTask, ToolName } from "../domain";
 import type { Store, StoredArtifact, StoredRun } from "./store";
 
 const SCHEMA = `
@@ -67,13 +67,11 @@ export class SqliteStore implements Store {
     return Number(changes) === 1 ? { run, version: expectedVersion + 1 } : null;
   }
 
-  async listReceipts(sessionId: string): Promise<Receipt[]> {
+  async listRuns(sessionId: string): Promise<Run[]> {
     const rows = this.db
       .prepare("SELECT doc FROM runs WHERE session_id = ? ORDER BY created_at DESC LIMIT 100")
       .all(sessionId) as Row[];
-    return rows
-      .flatMap((row) => (JSON.parse(String(row.doc)) as Run).receipts)
-      .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+    return rows.map((row) => JSON.parse(String(row.doc)) as Run);
   }
 
   async putArtifact(

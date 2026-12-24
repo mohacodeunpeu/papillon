@@ -59,6 +59,84 @@
   .panel {
     @apply rounded-3xl border border-line bg-dusk/85 p-5 backdrop-blur-md sm:p-8;
   }
+  .link {
+    @apply py-2 text-mist underline decoration-mist/50 underline-offset-4 hover:text-ink disabled:opacity-50;
+  }
+  .chip {
+    @apply min-h-10 rounded-full border border-line bg-night/60 px-4 text-sm text-mist transition-colors hover:border-mist hover:text-ink disabled:opacity-50;
+  }
+
+  /* Finished work is on paper, lit by the butterfly. Everything else stays in the dark. */
+  .sheet {
+    color: #0d1530;
+    color-scheme: light;
+    background: linear-gradient(172deg, #f7faff 0%, #edf2fd 45%, #dfe7f8 100%);
+    border-radius: 14px;
+    box-shadow:
+      0 0 0 1px #ffffff40,
+      0 2px 0 #ffffffb0 inset,
+      0 50px 120px -40px #4f8dffa0,
+      0 30px 60px -30px #000;
+  }
+  .sheet :focus-visible {
+    outline-color: #2f7dff;
+  }
+  .receipt {
+    border-radius: 14px 14px 0 0;
+    mask:
+      conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / 18px 9px repeat-x,
+      linear-gradient(#000 0 0) top / 100% calc(100% - 9px) no-repeat;
+  }
+  .paper-label {
+    @apply block text-sm text-[#4a567a];
+  }
+  .paper-field {
+    @apply mt-0.5 block w-full min-w-0 rounded-md border-b border-[#0d1530]/20 bg-transparent py-1.5 text-base text-[#0d1530] placeholder:text-[#0d1530]/45 hover:border-[#2f7dff] focus:border-[#2f7dff] focus:outline-none;
+  }
+  .paper-button {
+    @apply inline-flex min-h-11 items-center rounded-full border border-[#0d1530]/25 bg-white/60 px-4 text-sm font-semibold text-[#0d1530] transition-colors hover:border-[#2f7dff] hover:bg-white;
+  }
+  .paper-step {
+    @apply grid size-11 place-items-center rounded-full border border-[#0d1530]/25 text-2xl leading-none text-[#0d1530] hover:border-[#2f7dff];
+  }
+
+  /* A text field that is exactly as tall as its text. The hidden copy sets the height. */
+  .grow-text {
+    @apply grid;
+  }
+  .grow-text::after {
+    content: attr(data-text);
+    visibility: hidden;
+  }
+  .grow-text::after,
+  .grow-text > textarea {
+    grid-area: 1 / 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+    letter-spacing: inherit;
+  }
+  .grow-text > textarea {
+    @apply resize-none overflow-hidden rounded-md bg-transparent outline-none placeholder:text-current placeholder:opacity-50;
+  }
+  .sheet .grow-text {
+    color: #0d1530;
+  }
+  .sheet .grow-text > textarea:hover,
+  .sheet .grow-text > textarea:focus {
+    box-shadow: 0 0 0 6px #2f7dff14;
+    background: #2f7dff14;
+  }
+
+  .dock {
+    @apply pointer-events-none fixed inset-x-0 bottom-0 z-10 px-3 pt-16;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, #070a14e6 55%);
+  }
+  .dock-bar {
+    @apply pointer-events-auto mx-auto flex max-w-4xl flex-wrap items-center gap-3 rounded-[1.9rem] border border-line bg-dusk/95 p-2.5 shadow-2xl backdrop-blur-md sm:flex-nowrap;
+  }
 }
 
 @keyframes arrive {
@@ -69,6 +147,25 @@
 }
 .arrive {
   animation: arrive 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: perspective(1400px) translateY(60px) rotateX(-14deg) scale(0.94);
+  }
+}
+.unfold {
+  transform-origin: 50% 0;
+  animation: unfold 800ms cubic-bezier(0.16, 0.9, 0.2, 1);
+}
+/* On approval the sheet is taken into the chrysalis. */
+.folding {
+  transform-origin: 0 20%;
+  opacity: 0.12;
+  filter: blur(7px);
+  transform: scale(0.62) translateX(-30%);
+  transition: all 900ms cubic-bezier(0.5, 0, 0.2, 1);
 }
 
 /* The drawn butterfly replaces the particle one when WebGL is missing. */

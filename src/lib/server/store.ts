@@ -1,4 +1,4 @@
-import type { ArtifactView, Receipt, Run, SavedTask, ToolName } from "../domain";
+import type { ArtifactView, Run, SavedTask, ToolName } from "../domain";
 import type { Service } from "../sarvam/budget";
 
 export interface StoredArtifact extends ArtifactView {
@@ -16,7 +16,8 @@ export interface Store {
   getRun(sessionId: string, runId: string): Promise<StoredRun | null>;
   /** Compare-and-swap. Returns null if another request changed the run first. */
   saveRun(sessionId: string, run: Run, expectedVersion: number): Promise<StoredRun | null>;
-  listReceipts(sessionId: string): Promise<Receipt[]>;
+  /** Newest first. */
+  listRuns(sessionId: string): Promise<Run[]>;
 
   putArtifact(
     sessionId: string,

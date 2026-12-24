@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { api, messageOf } from "@/lib/client";
 import type { Action, Run } from "@/lib/domain";
+import { MicButton } from "./mic-button";
 import { useRecorder } from "./use-recorder";
 
 interface Props {
@@ -77,19 +78,28 @@ export function VoiceAnswer({
   }, [autoListen]);
 
   return (
-    <div className="mt-6 rounded-2xl border border-line bg-night p-4 sm:flex sm:items-center sm:gap-5">
-      <button
-        type="button"
-        className="button-plain w-full shrink-0 border-pollen/60 sm:w-auto"
-        style={{ boxShadow: recorder.recording ? `0 0 0 ${2 + recorder.level * 12}px #ffbe5c55` : undefined }}
+    <div className="flex min-w-0 flex-1 items-center gap-4">
+      <MicButton
+        label={recorder.recording ? "Finish my answer" : "Answer by voice"}
+        recording={recorder.recording}
+        level={recorder.level}
+        busy={thinking}
         disabled={thinking || (disabled && !recorder.recording)}
         onClick={() => (recorder.recording ? recorder.stop() : listen())}
-      >
-        {recorder.recording ? "Listening. Tap to finish" : thinking ? "Checking your answer" : "Answer by voice"}
-      </button>
-      <div role="status" className="mt-3 text-mist sm:mt-0">
-        {heard && <p className="text-ink">“{heard}”</p>}
-        <p>{note || (!heard && "Say “yes, do it”, “not this one”, or “make it 6 pm”.")}</p>
+      />
+      <div role="status" className="min-w-0 text-sm leading-snug text-mist sm:text-base">
+        {recorder.recording ? (
+          <p className="text-pollen">Listening</p>
+        ) : (
+          <>
+            {heard && <p className="line-clamp-2 text-ink">“{heard}”</p>}
+            <p>
+              {thinking
+                ? "Checking your answer"
+                : note || (!heard && "Say “yes, do it”, “not this one” or “make it 6 pm”")}
+            </p>
+          </>
+        )}
       </div>
     </div>
   );

@@ -46,12 +46,23 @@ void main() {
   scattered += 0.06 * sin(vec3(1.7, 2.3, 1.9) * uTime * 0.5 + aRandom.xyz * TAU);
   scattered *= 1.0 + uLevel * 0.5 * aRandom.w;
 
-  float along = aRandom.z * 2.0 - 1.0;
-  float girth = 0.25 * pow(max(0.0, 1.0 - along * along), 0.58) * (1.0 + 0.34 * along);
-  girth *= 0.97 + 0.03 * sin(along * 21.0) * step(along, 0.25) + 0.035 * sin(uTime * 1.8);
-  float spin = aRandom.y * TAU + uTime * 0.45 + along * 2.4;
-  float shell = 0.82 + 0.18 * aRandom.w + uLevel * 0.5 * aRandom.x;
-  vec3 cocoon = vec3(cos(spin) * girth * shell, along * 0.62, sin(spin) * girth * shell);
+  // A pupa hangs from a silk thread: narrow at the top, widest where the wings are folded.
+  float drop = aRandom.z;
+  float girth = 0.57 * pow(drop, 0.72) * pow(1.0 - drop, 0.36);
+  girth *= 1.0 + 0.05 * sin(drop * 58.0) * step(drop, 0.46) + 0.03 * sin(uTime * 1.8);
+  float spin = aRandom.y * TAU + uTime * 0.3;
+  float facing = sin(spin);
+  float shell = 1.0 + uLevel * 0.6 * aRandom.x;
+  vec3 cocoon = vec3(cos(spin) * girth * shell, 0.66 - drop * 1.32, facing * girth * shell);
+  float rim = 0.17 + 0.83 * pow(1.0 - abs(facing), 2.2);
+  float inside = step(aRandom.x, 0.34);
+  float thread = step(0.984, aRandom.x);
+  // The wings are already there, folded, and shine faintly through the shell.
+  vec3 folded = vec3(sign(aWing.x) * pow(abs(aWing.x), 0.8) * 0.2, aWing.y * -0.42 - 0.2, 0.0);
+  cocoon = mix(cocoon, folded, inside);
+  cocoon = mix(cocoon, vec3(0.012 * sin(aRandom.z * 9.0 + uTime), 0.62 + aRandom.z * 2.4, 0.0), thread);
+  float swing = 0.045 * sin(uTime * 0.8);
+  cocoon.x += (cocoon.y - 0.66) * swing;
 
   float hinge = uFlap * (aWing.y > -0.02 ? 1.0 : 0.86);
   vec3 insect = vec3(aWing.x * cos(hinge), aWing.y, abs(aWing.x) * sin(hinge));
@@ -77,11 +88,21 @@ void main() {
   vec3 amber = mix(vec3(1.0, 0.56, 0.16), vec3(1.0, 0.86, 0.5), aRandom.w);
   float sheen = 0.5 + 0.5 * sin(hinge * 5.0 + abs(aWing.x) * 5.0 + aWing.y * 3.0 + uTime * 0.7);
   vec3 wing = aColor * (0.85 + 0.6 * sheen) + vec3(0.1, 0.0, 0.24) * (1.0 - sheen) * aColor.b;
+  float gold = step(0.993, aRandom.w) * (1.0 - inside);
+  float held = mix(rim * 0.62, 0.26 + 0.1 * sin(uTime * 1.3), inside);
+  held = mix(mix(held, 0.5, thread), 1.4, gold);
+  amber = mix(mix(amber, mix(aColor * aColor * 1.3, amber, 0.12), inside), vec3(1.0, 0.93, 0.74), gold);
+  size *= 1.0 + 1.1 * gold * gather * (1.0 - unfold);
   vec3 color = mix(mix(dust, amber, gather), wing, unfold);
-  float alpha = mix(mix(0.85, 0.34, gather), 0.85, unfold);
+  float alpha = mix(mix(0.85, held, gather), 0.85, unfold);
   alpha *= 0.75 + 0.25 * sin(uTime * 2.4 + aRandom.x * 40.0);
 
-  if (aKind > 1.5) {
+  if (aKind > 2.5) {
+    // Large and faint: together these are the light that the wings throw on the dark.
+    size = uScale * (0.16 + 0.16 * aRandom.w);
+    color = mix(amber, aColor, unfold);
+    alpha = gather * (0.035 + 0.05 * uBurst + 0.03 * uLevel);
+  } else if (aKind > 1.5) {
     vec2 float_ = vec2(aRandom.x + 0.02 * sin(uTime * 0.2 + aRandom.w * TAU), fract(aRandom.y - uTime * 0.006 * (0.4 + aRandom.z)));
     pixel = float_ * uView;
     size = 0.8 + 1.8 * aRandom.w;
@@ -97,26 +118,19 @@ void main() {
 const FRAGMENT = `
 precision mediump float;
 uniform float uOpacity;
-uniform float uHue;
 varying vec4 vColor;
-
-vec3 shift(vec3 color, float angle) {
-  const vec3 k = vec3(0.57735);
-  float c = cos(angle);
-  return color * c + cross(k, color) * sin(angle) + k * dot(k, color) * (1.0 - c);
-}
 
 void main() {
   float far = length(gl_PointCoord - 0.5) * 2.0;
   float glow = pow(max(0.0, 1.0 - far), 1.6);
-  vec3 light = max(vec3(0.0), shift(vColor.rgb, uHue)) * vColor.a * glow * uOpacity;
+  vec3 light = max(vec3(0.0), vColor.rgb) * vColor.a * glow * uOpacity;
   // Coverage follows brightness, so faint particles never darken the page behind them.
   gl_FragColor = vec4(light, max(light.r, max(light.g, light.b)));
 }`;
 
 const UNIFORMS = [
   "uView", "uCenter", "uScale", "uTime", "uFlap", "uForm", "uLevel",
-  "uBurst", "uDpr", "uLean", "uOpacity", "uHue",
+  "uBurst", "uDpr", "uLean", "uOpacity",
 ] as const;
 
 export interface Frame {
@@ -129,11 +143,12 @@ export interface Frame {
   burst: number;
   lean: [number, number];
   opacity: number;
-  hue: number;
 }
 
 export interface Renderer {
   resize: () => void;
+  /** Gives the particles the wings that belong to this receipt hash. */
+  become: (hash: string | undefined) => void;
   draw: (frame: Frame) => void;
   dispose: () => void;
 }
@@ -185,6 +200,10 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer | null {
       canvas.height = Math.round(canvas.clientHeight * dpr);
       gl.viewport(0, 0, canvas.width, canvas.height);
     },
+    become(hash) {
+      const next = sampleButterfly(count, hash);
+      if (next) gl.bufferData(gl.ARRAY_BUFFER, next, gl.STATIC_DRAW);
+    },
     draw(frame) {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform2f(at.uView, canvas.clientWidth, canvas.clientHeight);
@@ -198,7 +217,6 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer | null {
       gl.uniform1f(at.uBurst, frame.burst);
       gl.uniform1f(at.uDpr, dpr);
       gl.uniform1f(at.uOpacity, frame.opacity);
-      gl.uniform1f(at.uHue, frame.hue);
       gl.drawArrays(gl.POINTS, 0, count);
     },
     dispose() {

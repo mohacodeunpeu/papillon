@@ -13,11 +13,13 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - Voice and text interface, FIRST MOVE, Action Receipt, finished actions and a guided demo
 - Spoken approval guarded by Sarvam Prism, spoken changes, and a Postgres store
 - Second version: written documents, focus sprints, hands-free moves, a particle butterfly driven by the state of the run, and a new landing page
+- Third version, after a critical review of the second: the approval screen shows the finished object instead of a form, photos and PDFs are read with Document AI, the plan appears while it is written, unfinished moves come back, calendar blocks are followed up, results open in Google Calendar, Gmail and WhatsApp, and each receipt has its own butterfly
 
 **Checked**
 
-- 74 automated tests, type check, lint and production build
+- 99 automated tests, type check, lint and production build
 - Voice loop driven in Chrome with a stubbed Sarvam network: speak, hear the question, change the time, approve, receipt
+- Photo journey driven in Chrome with the same stub: sample bill, text read, letter prepared, approved, opened as a Gmail link
 - Guided demo driven in Chrome at 1280 px and 375 px: four moves, two file downloads, a sprint that survives a page reload, erase
 
 **Found**

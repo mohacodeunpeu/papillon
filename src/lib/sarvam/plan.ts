@@ -41,6 +41,24 @@ interface Format<T> {
   schema: z.ZodType<T>;
 }
 
+const requestFor = <T>(
+  messages: SarvamAI.ChatCompletionRequestMessage[],
+  reasoning: Reasoning,
+  format: Format<T>,
+) => ({
+  model: "sarvam-105b" as const,
+  messages,
+  temperature: 0.3,
+  max_tokens: MAX_OUTPUT_TOKENS,
+  // The docs turn reasoning off on sarvam-105b with an explicit null, which the SDK type omits.
+  // requestOptions.additionalBodyParameters is not an option: sarvamai 1.1.25 ignores it here.
+  reasoning_effort: (reasoning === "off" ? null : reasoning) as SarvamAI.ReasoningEffort,
+  response_format: {
+    type: "json_schema" as const,
+    json_schema: { name: format.name, strict: true, schema: format.jsonSchema },
+  },
+});
+
 async function ask<T>(
   client: SarvamAIClient,
   messages: SarvamAI.ChatCompletionRequestMessage[],
@@ -48,24 +66,43 @@ async function ask<T>(
   format: Format<T>,
 ): Promise<T | null> {
   const response = await client.chat.completionsV2(
-    {
-      model: "sarvam-105b",
-      messages,
-      temperature: 0.3,
-      max_tokens: MAX_OUTPUT_TOKENS,
-      stream: false,
-      // The docs turn reasoning off on sarvam-105b with an explicit null, which the SDK type omits.
-      // requestOptions.additionalBodyParameters is not an option: sarvamai 1.1.25 ignores it here.
-      reasoning_effort: (reasoning === "off" ? null : reasoning) as SarvamAI.ReasoningEffort,
-      response_format: {
-        type: "json_schema",
-        json_schema: { name: format.name, strict: true, schema: format.jsonSchema },
-      },
-    },
+    { ...requestFor(messages, reasoning, format), stream: false },
     { timeoutInSeconds: 45, maxRetries: 1 },
   );
   const envelope = responseSchema.safeParse(response);
-  const content = envelope.success ? envelope.data.choices[0]?.message.content : null;
+  return parseContent(envelope.success ? envelope.data.choices[0]?.message.content : null, format);
+}
+
+const chunkSchema = z.object({
+  choices: z.array(z.object({ delta: z.object({ content: z.string().nullish() }).nullish() })),
+});
+
+/** Same request, read token by token. `onText` receives everything written so far. */
+async function askLive<T>(
+  client: SarvamAIClient,
+  messages: SarvamAI.ChatCompletionRequestMessage[],
+  reasoning: Reasoning,
+  format: Format<T>,
+  onText: (text: string) => void,
+): Promise<T | null> {
+  // The SDK's streaming call has no timeout or retry of its own.
+  const abortSignal = AbortSignal.timeout(45_000);
+  const chunks = await client.chat.completionsV2(
+    { ...requestFor(messages, reasoning, format), stream: true },
+    { abortSignal },
+  );
+  let content = "";
+  for await (const chunk of chunks) {
+    const parsed = chunkSchema.safeParse(chunk);
+    const piece = parsed.success ? parsed.data.choices[0]?.delta?.content : null;
+    if (!piece) continue;
+    content += piece;
+    if (piece.includes('"')) onText(content);
+  }
+  return parseContent(content, format);
+}
+
+function parseContent<T>(content: string | null | undefined, format: Format<T>): T | null {
   if (!content) return null;
   try {
     const parsed = format.schema.safeParse(JSON.parse(content));
@@ -75,23 +112,57 @@ async function ask<T>(
   }
 }
 
+export interface PlanProgress {
+  summary: string;
+  /** Task titles in the order the model writes them, before ranking. */
+  titles: string[];
+}
+
+/** Reads the summary and the task titles out of JSON that is still being written. */
+export function readProgress(partial: string): PlanProgress {
+  const progress: PlanProgress = { summary: "", titles: [] };
+  let depth = 0;
+  let key = "";
+  for (const [token, text, colon] of partial.matchAll(/"((?:[^"\\]|\\.)*)"\s*(:)?|[{}[\]]/g)) {
+    if (text === undefined) {
+      depth += token === "{" || token === "[" ? 1 : -1;
+      key = "";
+    } else if (colon) {
+      key = text;
+    } else {
+      const value = text.replace(/\\n/g, " ").replace(/\\(.)/g, "$1");
+      if (key === "summary" && depth === 1) progress.summary = value;
+      if (key === "title" && depth === 3) progress.titles.push(value);
+      key = "";
+    }
+  }
+  return progress;
+}
+
+/** What a photo or PDF said goes in as data next to the user's own words. */
+export const planningInput = (intention: string, document?: string) =>
+  document ? `${intention}\n\n<document>\n${document}\n</document>` : intention;
+
 /** Sarvam 105B with a strict JSON schema. The result is a proposal, never an instruction to execute. */
 export async function propose(
   client: SarvamAIClient,
-  intention: string,
+  input: string,
   now: Date,
   timeZone: string,
+  onProgress?: (progress: PlanProgress) => void,
 ): Promise<Proposal> {
   const messages: SarvamAI.ChatCompletionRequestMessage[] = [
     { role: "system", content: plannerPrompt(now, timeZone) },
-    { role: "user", content: intention },
+    { role: "user", content: input },
   ];
+  const reasoning = configuredReasoning();
   const format = { name: "papillon_plan", jsonSchema: proposalJsonSchema, schema: proposalSchema };
   try {
     // Reasoning can use up the token budget and leave no JSON, so the one retry runs without it.
-    const proposal =
-      (await ask(client, messages, configuredReasoning(), format)) ??
-      (await ask(client, messages, "off", format));
+    const first = onProgress
+      ? askLive(client, messages, reasoning, format, (text) => onProgress(readProgress(text)))
+      : ask(client, messages, reasoning, format);
+    const proposal = (await first) ?? (await ask(client, messages, "off", format));
     if (!proposal) throw new SarvamFailure("bad_response", "plan failed validation twice");
     return proposal;
   } catch (error) {

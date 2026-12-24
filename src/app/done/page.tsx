@@ -84,7 +84,7 @@ export default function DonePage() {
       {state && state.receipts.length > 0 && (
         <>
           <p className="mt-3 text-lg text-mist">
-            One butterfly for each verified action. Its pattern comes from the result’s fingerprint.
+            One butterfly for each verified action, drawn from the fingerprint of its result.
           </p>
           <ul className="mt-10 grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 lg:grid-cols-4">
             {state.receipts.map((item, index) => (
@@ -103,7 +103,7 @@ export default function DonePage() {
                       className="block"
                       style={{ animation: `hover ${5 + (index % 3)}s ease-in-out ${-index * 1.7}s infinite` }}
                     >
-                      <Butterfly open={1} hash={item.evidence.sha256} alive className="w-full" />
+                      <Butterfly hash={item.evidence.sha256} alive className="w-full" />
                     </span>
                   </span>
                   <span className="mt-2 block leading-snug">{item.action}</span>
@@ -118,7 +118,11 @@ export default function DonePage() {
         </>
       )}
       {receipt && (
-        <div className="mx-auto mt-16 max-w-2xl">
+        <div
+          key={receipt.id}
+          ref={(element) => element?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          className="mx-auto max-w-2xl scroll-mt-4 pt-16"
+        >
           <ReceiptCard key={receipt.id} receipt={receipt} />
         </div>
       )}

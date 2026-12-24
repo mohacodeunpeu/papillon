@@ -4,14 +4,17 @@ import {
   MIN_SPRINT_SECONDS,
   type Action,
   type Approval,
+  type FollowUp,
+  type OpenWork,
   type Receipt,
   type Run,
   type RunMode,
   type Task,
 } from "../domain";
-import { buildPlan, checkAction, type Proposal } from "../planner";
+import { buildPlan, checkAction, toRawAction, type Proposal } from "../planner";
 import type { Decision } from "../sarvam/decide";
 import { transition } from "../state-machine";
+import { addDays, fromLocal, toLocal } from "../time";
 import { describeResult, execute, verify, type ExecutionContext, type Sprint } from "./executor";
 import type { Store, StoredRun } from "./store";
 
@@ -36,13 +39,17 @@ function offer(run: Run, task: Task): Run {
   return { ...updateTask(run, task.id, { status: "proposed" }), currentTaskId: task.id };
 }
 
-/** INPUT to APPROVAL. `propose` is Sarvam 105B in live mode and a fixture in the guided demo. */
+/** INPUT to APPROVAL. `propose` is Sarvam 105B, the demo script, or an earlier block that is offered again. */
 export async function startRun(options: {
   store: Store;
   sessionId: string;
   mode: RunMode;
   intention: string;
   timeZone: string;
+  /** Name of the photo or PDF the words came from. */
+  source?: string | null;
+  /** What the timeline says about where the plan comes from. */
+  reading: string;
   propose: (now: Date) => Promise<Proposal>;
   now?: () => Date;
 }): Promise<Run> {
@@ -54,6 +61,7 @@ export async function startRun(options: {
     state: "INPUT",
     timeZone: options.timeZone,
     intention: options.intention,
+    source: options.source ?? null,
     summary: "",
     tasks: [],
     currentTaskId: null,
@@ -62,12 +70,7 @@ export async function startRun(options: {
     createdAt: createdAt.toISOString(),
   };
 
-  run = transition(
-    run,
-    "UNDERSTAND",
-    options.mode === "live" ? "Reading it with Sarvam 105B" : "Using the demo script",
-    clock(),
-  );
+  run = transition(run, "UNDERSTAND", options.reading, clock());
   const proposal = await options.propose(createdAt);
 
   const plan = buildPlan(proposal, clock(), options.timeZone);
@@ -304,6 +307,110 @@ export async function advance(store: Store, sessionId: string, runId: string): P
   if (!next) throw new EngineError("There is nothing else in this plan.", 409);
   const offered = transition(offer(run, next), "APPROVAL", "Waiting for your approval");
   return (await save(store, sessionId, offered, version)).run;
+}
+
+const WAITING = new Set<Task["status"]>(["proposed", "queued", "failed"]);
+
+/** Sets aside everything still waiting in a plan. Finished actions and their receipts stay. */
+export async function letGo(store: Store, sessionId: string, runId: string): Promise<void> {
+  const { run, version } = await load(store, sessionId, runId);
+  if (run.state === "EXECUTE" || run.state === "VERIFY") {
+    throw new EngineError("Finish the current action first.", 409);
+  }
+  const tasks = run.tasks.map((task) => (WAITING.has(task.status) ? { ...task, status: "skipped" as const } : task));
+  await save(store, sessionId, { ...run, tasks, currentTaskId: null }, version);
+}
+
+/** When a calendar block is over, or null if the task is not a finished calendar block. */
+function blockEnd(run: Run, taskId: string): Date | null {
+  const task = run.tasks.find((candidate) => candidate.id === taskId);
+  if (task?.status !== "done" || task.action.tool !== "create_event") return null;
+  const start = fromLocal(task.action.startLocal, run.timeZone);
+  return start && new Date(start.getTime() + task.action.durationMinutes * 60_000);
+}
+
+/** What the home page brings back: moves on hold, and blocks whose time has passed. */
+export function openWork(runs: Run[], now: Date): OpenWork {
+  return {
+    held: runs.flatMap((run) => {
+      const waiting = run.tasks.filter((task) => WAITING.has(task.status));
+      const first = waiting.find((task) => task.id === run.currentTaskId) ?? waiting[0];
+      return first ? [{ runId: run.id, mode: run.mode, title: first.title, waiting: waiting.length }] : [];
+    }),
+    due: runs.flatMap((run) =>
+      run.receipts.flatMap((receipt) => {
+        const end = receipt.followUp ? null : blockEnd(run, receipt.taskId);
+        const action = run.tasks.find((task) => task.id === receipt.taskId)?.action;
+        return end && end <= now && action?.tool === "create_event"
+          ? [{ runId: run.id, taskId: receipt.taskId, mode: run.mode, title: action.title, startLocal: action.startLocal }]
+          : [];
+      }),
+    ),
+  };
+}
+
+/**
+ * Records whether a calendar block really happened. If it did not, the same block comes back
+ * at the next possible day in a new plan, and it needs a new approval like everything else.
+ */
+export async function followUp(options: {
+  store: Store;
+  sessionId: string;
+  runId: string;
+  taskId: string;
+  answer: FollowUp["answer"];
+  now?: () => Date;
+}): Promise<Run> {
+  const { store, sessionId, runId, taskId, answer } = options;
+  const now = (options.now ?? (() => new Date()))();
+  const { run, version } = await load(store, sessionId, runId);
+  const receipt = run.receipts.find((candidate) => candidate.taskId === taskId);
+  const task = run.tasks.find((candidate) => candidate.id === taskId);
+  const end = blockEnd(run, taskId);
+  if (!receipt || receipt.followUp || !end || task?.action.tool !== "create_event") {
+    throw new EngineError("There is nothing to answer for that one.", 409);
+  }
+  if (end > now) throw new EngineError("That time has not passed yet.", 409);
+
+  const answered: Run = {
+    ...run,
+    receipts: run.receipts.map((candidate) =>
+      candidate === receipt ? { ...candidate, followUp: { answer, at: now.toISOString() } } : candidate,
+    ),
+  };
+  const saved = await save(store, sessionId, answered, version);
+  if (answer === "happened") return saved.run;
+
+  const { action } = task;
+  const today = toLocal(now, run.timeZone).slice(0, 10);
+  const startLocal = [0, 1, 2]
+    .map((days) => `${addDays(today, days)}${action.startLocal.slice(10)}`)
+    .find((candidate) => (fromLocal(candidate, run.timeZone)?.getTime() ?? 0) > now.getTime());
+  return startRun({
+    store,
+    sessionId,
+    mode: run.mode,
+    intention: run.intention,
+    source: run.source,
+    timeZone: run.timeZone,
+    reading: "Same block as before, at the next possible day",
+    propose: async () => ({
+      summary: run.summary,
+      tasks: [
+        {
+          title: task.title,
+          intent: task.intent,
+          reason: "It did not happen last time. Same block, new day.",
+          urgency: task.urgency,
+          impact: task.impact,
+          effort_minutes: task.effortMinutes,
+          deadline: task.deadline ?? "",
+          action: toRawAction({ ...action, startLocal: startLocal ?? action.startLocal }),
+        },
+      ],
+    }),
+    now: options.now,
+  });
 }
 
 /** Text for the spoken report. Built from stored facts, so the voice cannot claim more than was verified. */

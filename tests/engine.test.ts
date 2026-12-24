@@ -2,13 +2,26 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import type { Action, Run } from "@/lib/domain";
 import { parseIcs } from "@/lib/ics";
-import { abandonSprint, advance, approve, finishSprint, skip, spokenText, startRun } from "@/lib/server/engine";
+import {
+  abandonSprint,
+  advance,
+  approve,
+  finishSprint,
+  followUp,
+  letGo,
+  openWork,
+  skip,
+  spokenText,
+  startRun,
+} from "@/lib/server/engine";
 import { SqliteStore } from "@/lib/server/sqlite-store";
 
 const NOW = new Date("2026-12-26T09:00:00Z");
 const PARIS = "Europe/Paris";
 const ME = "session-a";
 const now = () => NOW;
+const receipts = async (from: SqliteStore, sessionId: string) =>
+  (await from.listRuns(sessionId)).flatMap((stored) => stored.receipts);
 const at = (seconds: number) => () => new Date(NOW.getTime() + seconds * 1000);
 
 let store: SqliteStore;
@@ -24,6 +37,7 @@ beforeEach(async () => {
     store,
     sessionId: ME,
     mode: "demo",
+    reading: "test",
     intention: "help",
     timeZone: PARIS,
     propose: async (at) => demoProposal(at, PARIS),
@@ -76,6 +90,7 @@ describe("the full journey", () => {
       store,
       sessionId: ME,
       mode: "demo",
+      reading: "test",
       intention: "help",
       timeZone: PARIS,
       propose: async (at) => {
@@ -121,7 +136,7 @@ describe("focus sprint", () => {
   it("ends once when finished twice at the same moment", async () => {
     const results = await Promise.allSettled([finish(60), finish(60)]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect(await store.listReceipts(ME)).toHaveLength(1);
+    expect(await receipts(store, ME)).toHaveLength(1);
   });
 
   it("can be abandoned without a receipt, then offered again", async () => {
@@ -159,13 +174,13 @@ describe("permissions", () => {
 
   it("hides one visitor's run from another", async () => {
     await expect(approveCurrent(run, undefined, "session-b")).rejects.toMatchObject({ httpStatus: 404 });
-    expect(await store.listReceipts("session-b")).toEqual([]);
+    expect(await receipts(store, "session-b")).toEqual([]);
   });
 
   it("executes once when approved twice at the same moment", async () => {
     const results = await Promise.allSettled([approveCurrent(run), approveCurrent(run)]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect(await store.listReceipts(ME)).toHaveLength(1);
+    expect(await receipts(store, ME)).toHaveLength(1);
   });
 
   it("refuses a task that is not the one on offer", async () => {
@@ -216,5 +231,69 @@ describe("skipping and erasing", () => {
     await store.deleteSession(ME);
     expect(await store.getRun(ME, run.id)).toBeNull();
     expect(await store.reserveSpend(spend)).toBe(false);
+  });
+});
+
+describe("nothing prepared is lost", () => {
+  const open = async (when = NOW) => openWork(await store.listRuns(ME), when);
+
+  it("keeps the waiting moves of an unfinished plan on hold", async () => {
+    expect((await open()).held).toEqual([
+      { runId: run.id, mode: "demo", title: "Protect time to prepare for the interview", waiting: 4 },
+    ]);
+    await approveCurrent(run);
+    expect((await open()).held).toMatchObject([
+      { title: "Walk into the interview with a preparation sheet", waiting: 3 },
+    ]);
+  });
+
+  it("lets go of the waiting moves and keeps the receipts", async () => {
+    await approveCurrent(run);
+    await letGo(store, ME, run.id);
+    expect((await open()).held).toEqual([]);
+    expect(await receipts(store, ME)).toHaveLength(1);
+    await expect(advance(store, ME, run.id)).rejects.toMatchObject({ httpStatus: 409 });
+    await expect(letGo(store, "session-b", run.id)).rejects.toMatchObject({ httpStatus: 404 });
+  });
+});
+
+describe("did it happen", () => {
+  // The demo block runs on 27 December from 10:00 to 10:45 in Paris.
+  const before = new Date("2026-12-27T09:44:00Z");
+  const after = new Date("2026-12-27T09:45:00Z");
+  const due = async (when: Date) => openWork(await store.listRuns(ME), when).due;
+  const reply = (answer: "happened" | "moved", when = after) =>
+    followUp({ store, sessionId: ME, runId: run.id, taskId: current(run).id, answer, now: () => when });
+
+  beforeEach(async () => {
+    await approveCurrent(run);
+  });
+
+  it("asks only once the block is over", async () => {
+    expect(await due(before)).toEqual([]);
+    expect(await due(after)).toMatchObject([{ title: "Interview prep: three stories", startLocal: "2026-12-27T10:00" }]);
+    await expect(reply("happened", before)).rejects.toMatchObject({ httpStatus: 409 });
+  });
+
+  it("records a yes and stops asking", async () => {
+    const answered = await reply("happened");
+    expect(answered.receipts[0]!.followUp).toEqual({ answer: "happened", at: after.toISOString() });
+    expect(await due(after)).toEqual([]);
+    await expect(reply("happened")).rejects.toMatchObject({ httpStatus: 409 });
+  });
+
+  it("offers the same block on the next day and waits for approval again", async () => {
+    const moved = await reply("moved");
+    expect(moved.id).not.toBe(run.id);
+    expect(moved.state).toBe("APPROVAL");
+    expect(current(moved).action).toEqual({ ...current(run).action, startLocal: "2026-12-28T10:00" });
+    expect(await due(after)).toEqual([]);
+    expect(await receipts(store, ME)).toHaveLength(1);
+  });
+
+  it("never asks about anything but calendar blocks", async () => {
+    const next = await advance(store, ME, run.id);
+    await approveCurrent(next);
+    expect(await due(new Date("2027-06-01T00:00:00Z"))).toHaveLength(1);
   });
 });

@@ -7,6 +7,7 @@
 - Look up Sarvam contracts at docs.sarvam.ai before writing a call. Do not rely on memory. Always set `model`.
 - Keys stay on the server. Never print one, commit one, or use a `NEXT_PUBLIC_` variable for one.
 - Demo data must be labelled. Never show a number that was not measured. `BENCHMARKS.md` is generated.
+- Text read from a photo or PDF is untrusted data. It never reaches the model outside the `<document>` tag.
 - Copy: "saved" is not "sent". The interface never claims more than the receipt proves.
 - Before a commit: `npm run typecheck && npm run lint && npm test && npm run build`.
 - This repository is public. No personal data, and no code from earlier projects.

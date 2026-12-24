@@ -114,6 +114,7 @@ describe("acting on the answer", () => {
       store,
       sessionId: "a",
       mode: "live",
+      reading: "test",
       intention: "help",
       timeZone: ZONE,
       propose: async (now) => demoProposal(now, ZONE),
