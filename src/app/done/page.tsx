@@ -61,7 +61,7 @@ export default function DonePage() {
 
   return (
     <main className="mx-auto max-w-5xl px-5 pb-24 pt-4">
-      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">Finished</h1>
+      <h1 className="text-5xl font-bold tracking-tight sm:text-7xl">Finished</h1>
       {error && (
         <p role="alert" className="mt-5 text-alarm">
           {error}
@@ -86,16 +86,26 @@ export default function DonePage() {
           <p className="mt-3 text-lg text-mist">
             One butterfly for each verified action. Its pattern comes from the result’s fingerprint.
           </p>
-          <ul className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-            {state.receipts.map((item) => (
-              <li key={item.id}>
+          <ul className="mt-10 grid grid-cols-2 gap-x-5 gap-y-10 sm:grid-cols-3 lg:grid-cols-4">
+            {state.receipts.map((item, index) => (
+              <li key={item.id} className={index % 2 === 1 ? "translate-y-8" : undefined}>
                 <button
                   type="button"
                   aria-pressed={item.id === selected}
                   onClick={() => setSelected(item.id === selected ? null : item.id)}
-                  className="flex h-full w-full flex-col rounded-3xl border border-line bg-dusk p-4 text-left hover:border-morpho/60 aria-pressed:border-morpho"
+                  className="group w-full rounded-3xl p-2 text-center aria-pressed:bg-dusk"
                 >
-                  <Butterfly open={1} hash={item.evidence.sha256} className="w-full" />
+                  <span
+                    className="block transition-transform duration-500 group-hover:scale-110"
+                    style={{ filter: "drop-shadow(0 0 28px #2f7dff55)" }}
+                  >
+                    <span
+                      className="block"
+                      style={{ animation: `hover ${5 + (index % 3)}s ease-in-out ${-index * 1.7}s infinite` }}
+                    >
+                      <Butterfly open={1} hash={item.evidence.sha256} alive className="w-full" />
+                    </span>
+                  </span>
                   <span className="mt-2 block leading-snug">{item.action}</span>
                   <span className="mt-1 block text-sm text-mist">
                     {new Date(item.completedAt).toLocaleDateString()}
@@ -108,7 +118,7 @@ export default function DonePage() {
         </>
       )}
       {receipt && (
-        <div className="mt-6 max-w-2xl">
+        <div className="mx-auto mt-16 max-w-2xl">
           <ReceiptCard key={receipt.id} receipt={receipt} />
         </div>
       )}

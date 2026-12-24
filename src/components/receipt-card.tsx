@@ -10,7 +10,7 @@ export function ReceiptCard({ receipt }: { receipt: Receipt }) {
           <p className="font-semibold text-morpho">Action receipt</p>
           {receipt.mode === "demo" && <p className="text-sm text-pollen">Demo data</p>}
         </div>
-        <Butterfly open={1} hash={receipt.evidence.sha256} className="-mr-2 -mt-2 w-28 sm:w-36" />
+        <Butterfly open={1} hash={receipt.evidence.sha256} alive className="-mr-2 -mt-2 w-28 sm:w-36" />
       </div>
       <h2 className="mt-1 text-2xl font-semibold leading-tight sm:text-3xl">{receipt.action}</h2>
       <p className="mt-3 text-lg">{receipt.result}</p>

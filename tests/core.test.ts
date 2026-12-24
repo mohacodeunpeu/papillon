@@ -79,7 +79,12 @@ describe("planning", () => {
   it("offers the interview block first in the demo", () => {
     const plan = buildPlan(proposalSchema.parse(demoProposal(NOW, PARIS)), NOW, PARIS);
     expect(plan.downgraded).toBe(0);
-    expect(plan.tasks.map((task) => task.action.tool)).toEqual(["create_event", "draft_reply", "create_task"]);
+    expect(plan.tasks.map((task) => task.action.tool)).toEqual([
+      "create_event",
+      "write_document",
+      "draft_reply",
+      "focus_sprint",
+    ]);
     expect(plan.tasks.every((task) => task.approvalRequired)).toBe(true);
   });
 

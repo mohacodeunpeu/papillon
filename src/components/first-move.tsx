@@ -7,6 +7,8 @@ import { VoiceAnswer } from "./voice-answer";
 const APPROVE_LABEL: Record<Action["tool"], string> = {
   create_event: "Create this calendar block",
   draft_reply: "Save this reply",
+  write_document: "Save this document",
+  focus_sprint: "Start the sprint",
   create_task: "Save this task",
 };
 
@@ -92,6 +94,64 @@ function ActionFields({ action, onChange }: { action: Action; onChange: (action:
               value={action.body}
               maxLength={5000}
               onChange={(event) => onChange({ ...action, body: event.target.value })}
+            />
+          </Field>
+        </>
+      );
+    case "write_document":
+      return (
+        <>
+          <Field label="Document">
+            <input
+              className="field"
+              value={action.title}
+              maxLength={160}
+              onChange={(event) => onChange({ ...action, title: event.target.value })}
+            />
+          </Field>
+          <Field label="Text">
+            <textarea
+              className="field leading-relaxed"
+              rows={14}
+              value={action.body}
+              maxLength={8000}
+              onChange={(event) => onChange({ ...action, body: event.target.value })}
+            />
+          </Field>
+        </>
+      );
+    case "focus_sprint":
+      return (
+        <>
+          <div className="grid gap-4 sm:grid-cols-[2.4fr_1fr]">
+            <Field label="Only this">
+              <input
+                className="field"
+                value={action.title}
+                maxLength={160}
+                onChange={(event) => onChange({ ...action, title: event.target.value })}
+              />
+            </Field>
+            <Field label="Minutes">
+              <input
+                type="number"
+                inputMode="numeric"
+                min={5}
+                max={60}
+                step={5}
+                className="field"
+                value={action.durationMinutes || ""}
+                onChange={(event) => onChange({ ...action, durationMinutes: Number(event.target.value) })}
+              />
+            </Field>
+          </div>
+          <Field label="First steps">
+            <textarea
+              className="field"
+              rows={3}
+              value={action.notes}
+              maxLength={2000}
+              onChange={(event) => onChange({ ...action, notes: event.target.value })}
             />
           </Field>
         </>
@@ -187,6 +247,7 @@ export function FirstMove({ run, task, busy: working, onApprove, onSkip, autoLis
         </div>
         <p className="text-sm text-mist">
           Nothing happens until you approve.
+          {action.tool === "focus_sprint" && " You do the work. PAPILLON keeps the time and stays with you."}
           {action.tool === "draft_reply" && " PAPILLON saves the reply and never sends it."}
         </p>
       </form>

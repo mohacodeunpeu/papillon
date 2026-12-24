@@ -1,6 +1,7 @@
 import {
   actionSchema,
   findBlanks,
+  MIN_SPRINT_SECONDS,
   type Action,
   type Approval,
   type Receipt,
@@ -11,7 +12,7 @@ import {
 import { buildPlan, checkAction, type Proposal } from "../planner";
 import type { Decision } from "../sarvam/decide";
 import { transition } from "../state-machine";
-import { describeResult, execute, verify, type ExecutionContext } from "./executor";
+import { describeResult, execute, verify, type ExecutionContext, type Sprint } from "./executor";
 import type { Store, StoredRun } from "./store";
 
 export class EngineError extends Error {
@@ -137,18 +138,39 @@ export async function approve(options: {
   const approvedAt = clock();
   const action = authorize(task.action, options.action, approvedAt, loaded.run.timeZone);
 
+  const focus = action.tool === "focus_sprint" ? { startedAt: approvedAt.toISOString(), endedAt: null } : null;
+
   // Claiming the run before doing the work means a double click cannot execute twice.
-  let stored = await save(
+  const stored = await save(
     store,
     sessionId,
     transition(
-      updateTask(loaded.run, taskId, { action }),
+      { ...updateTask(loaded.run, taskId, { action }), focus, approval },
       "EXECUTE",
       approval.method === "voice" ? `You said “${approval.words}”` : "You approved it",
       approvedAt,
     ),
     loaded.version,
   );
+  // The user carries out a sprint, so the run stays in EXECUTE until they say it is over.
+  return focus ? stored.run : settle({ store, sessionId, stored, approvedAt, clock });
+}
+
+/** EXECUTE to REPORT, or FAILED. The caller must already have claimed the run. */
+async function settle(options: {
+  store: Store;
+  sessionId: string;
+  stored: StoredRun;
+  approvedAt: Date;
+  clock: () => Date;
+  sprint?: Sprint;
+}): Promise<Run> {
+  const { store, sessionId, approvedAt, clock, sprint } = options;
+  let { stored } = options;
+  const { id: runId, currentTaskId } = stored.run;
+  const task = stored.run.tasks.find((candidate) => candidate.id === currentTaskId);
+  if (!task) throw new EngineError("There is no action to finish.", 409);
+  const { action, id: taskId } = task;
 
   const context: ExecutionContext = {
     store,
@@ -156,6 +178,7 @@ export async function approve(options: {
     runId,
     timeZone: stored.run.timeZone,
     now: approvedAt,
+    sprint,
   };
 
   const fail = async (detail: string): Promise<Run> => {
@@ -186,7 +209,7 @@ export async function approve(options: {
     return fail("The result did not match what you approved");
   }
 
-  const description = describeResult(action);
+  const description = describeResult(action, sprint);
   const done = updateTask(stored.run, taskId, { status: "done", result: description.result, evidence });
   const next = nextQueued(done);
   const completedAt = clock();
@@ -199,18 +222,65 @@ export async function approve(options: {
     tool: action.tool,
     ...description,
     evidence,
-    approval,
+    approval: done.approval ?? { method: "button" },
     approvedAt: approvedAt.toISOString(),
     completedAt: completedAt.toISOString(),
     next: next ? { taskId: next.id, title: next.title } : null,
   };
   const reported = transition(
-    { ...done, receipts: [...done.receipts, receipt] },
+    { ...done, focus: null, approval: null, receipts: [...done.receipts, receipt] },
     "REPORT",
     `${evidence.checks.length} of ${evidence.checks.length} checks passed`,
     completedAt,
   );
   return (await save(store, sessionId, reported, stored.version)).run;
+}
+
+async function sprinting(store: Store, sessionId: string, runId: string) {
+  const stored = await load(store, sessionId, runId);
+  const { focus, state } = stored.run;
+  if (state !== "EXECUTE" || !focus) throw new EngineError("No sprint is running.", 409);
+  return { stored, focus };
+}
+
+/** Ends a focus sprint with the user's own account of what they did. */
+export async function finishSprint(options: {
+  store: Store;
+  sessionId: string;
+  runId: string;
+  outcome: string;
+  now?: () => Date;
+}): Promise<Run> {
+  const { store, sessionId, runId, outcome } = options;
+  const clock = options.now ?? (() => new Date());
+  const { stored, focus } = await sprinting(store, sessionId, runId);
+  if (focus.endedAt) throw new EngineError("This sprint is already ending.", 409);
+  const ended = clock();
+  if (ended.getTime() - Date.parse(focus.startedAt) < MIN_SPRINT_SECONDS * 1000) {
+    throw new EngineError(`Give it at least ${MIN_SPRINT_SECONDS} seconds first.`, 422);
+  }
+  const endedAt = ended.toISOString();
+  const claimed = await save(
+    store,
+    sessionId,
+    { ...stored.run, focus: { ...focus, endedAt } },
+    stored.version,
+  );
+  return settle({
+    store,
+    sessionId,
+    stored: claimed,
+    approvedAt: new Date(focus.startedAt),
+    clock,
+    sprint: { startedAt: focus.startedAt, endedAt, outcome },
+  });
+}
+
+/** Leaves a sprint without a receipt. The same move can be offered again. */
+export async function abandonSprint(store: Store, sessionId: string, runId: string): Promise<Run> {
+  const { stored } = await sprinting(store, sessionId, runId);
+  const failed = transition({ ...stored.run, focus: null }, "FAILED", "You stopped the sprint");
+  return (await save(store, sessionId, failed, stored.version)).run;
 }
 
 /** Sets the current proposal aside and offers the next one. */
@@ -242,12 +312,18 @@ export function spokenText(run: Run): string | null {
     const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId);
     if (!task) return null;
     const label = run.receipts.length > 0 ? "next" : "first";
-    return `Your ${label} move: ${task.title}. ${task.reason} Shall I do it?`;
+    const question = task.action.tool === "focus_sprint" ? "Shall we start?" : "Shall I do it?";
+    return `Your ${label} move: ${task.title}. ${task.reason} ${question}`;
+  }
+  if (run.state === "EXECUTE" && run.focus) {
+    const action = run.tasks.find((candidate) => candidate.id === run.currentTaskId)?.action;
+    if (action?.tool !== "focus_sprint") return null;
+    return `Your ${action.durationMinutes} minutes start now. Only this: ${action.title}. I am here until you are done.`;
   }
   if (run.state === "REPORT") {
     const receipt = run.receipts.at(-1);
     if (!receipt) return null;
-    const next = receipt.next ? ` Next, when you are ready: ${receipt.next.title}.` : " That was the last one.";
+    const next = receipt.next ? " Let us look at the next one." : " That was the last one.";
     return `Done, and checked. ${receipt.action}. ${receipt.result}${next}`;
   }
   return null;

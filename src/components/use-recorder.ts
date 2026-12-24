@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { setStageLevel } from "./stage/stage";
 
 /** Saaras accepts up to 30 seconds per request, so stop just before that. */
 export const MAX_SECONDS = 28;
@@ -72,6 +73,7 @@ export function useRecorder(
         const power = samples.reduce((sum, value) => sum + ((value - 128) / 128) ** 2, 0) / samples.length;
         const loudness = Math.min(1, Math.sqrt(power) * 5);
         setLevel(loudness);
+        setStageLevel(loudness);
         const elapsed = (performance.now() - startedAt) / 1000;
         setSeconds(Math.floor(elapsed));
         if (loudness > SPEECH_LEVEL) lastSpeech = elapsed;
@@ -90,6 +92,7 @@ export function useRecorder(
         session.current = null;
         setRecording(false);
         setLevel(0);
+        setStageLevel(0);
         setSeconds(0);
         if (active.keep) onAudio(new Blob(chunks, { type: recorder.mimeType }));
       };
@@ -115,6 +118,7 @@ export function useRecorder(
       if (!active) return;
       active.recorder.onstop = null;
       release(active);
+      setStageLevel(0);
       session.current = null;
     },
     [],

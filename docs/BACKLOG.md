@@ -5,7 +5,7 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 ## P0: must work
 
 - [x] Engine: plan, approval, execution, verification, receipt
-- [x] Three working tools
+- [x] Five working tools
 - [x] Voice and text interface, FIRST MOVE, Action Receipt, finished actions, guided demo
 - [ ] Each Sarvam API tested with a real key
 - [ ] Full voice journey tested on a real iPhone and a real Mac
@@ -17,6 +17,9 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 - [ ] Run the benchmark, then tune the prompt and reasoning level from the results
 - [ ] Compare `sarvam-105b` latency with reasoning low and off
 - [x] Approve, refuse or change the action by voice, guarded by Sarvam Prism
+- [x] Focus sprints and written documents
+- [x] Particle butterfly and landing story
+- [ ] Particle butterfly checked for smoothness on a real phone
 - [ ] Tune the 90% threshold from real recordings
 - [ ] Five short tests with real people, reported with their consent
 

@@ -52,7 +52,15 @@ A misheard yes is the worst mistake this product can make, so a spoken answer pa
 | --- | --- | --- |
 | `create_event` | Builds an `.ics` file | Parses the file again; title, start and duration match |
 | `draft_reply` | Saves an edited reply. Never sends it | Stored text matches |
+| `write_document` | Saves an edited document | Stored text matches |
+| `focus_sprint` | Times a session the user carries out | Server clock for both ends, at least 20 s; the user's own account is stored |
 | `create_task` | Adds a task to the list | Stored task matches |
+
+A focus sprint is the one action PAPILLON does not carry out itself. The run stays in `EXECUTE` until the user ends it. The receipt gives the measured time and quotes the user. It never claims to have checked the work.
+
+## The butterfly
+
+`components/stage` draws one WebGL particle cloud behind every page. Its shape follows the state of the run: scattered while the user talks, an amber chrysalis while a move waits for approval, open wings once it is verified. Pages reserve a `StagePlace` and the butterfly flies to it. The microphone level moves it. Without WebGL the page shows a drawn butterfly, and with reduced motion the cloud stays still.
 
 ## Sarvam APIs
 

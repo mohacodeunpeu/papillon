@@ -107,10 +107,13 @@ Turn the user's words into 1 to ${MAX_TASKS} concrete tasks. For each task, prep
 Tools:
 - create_event: a calendar block. Use it to reserve time for focused work or for an appointment whose time the user gave. Fill title, start_local (YYYY-MM-DDTHH:mm, in the future, waking hours), duration_minutes and notes. Put a short, specific agenda in notes.
 - draft_reply: an email or message the user can edit. Fill to, subject and body. Write the full text in the user's voice.
-- create_task: a saved to-do. Use it only when neither of the others moves the task forward. Fill title and notes, and make the title the smallest physical next step.
+- write_document: a finished text the user needs, such as a preparation sheet, an outline, a checklist, a speech or a letter. Fill title and body. Do the work itself in at most 250 words: never write about what the document should contain. Use plain lines, with "- " for lists.
+- focus_sprint: a timed session PAPILLON runs with the user, for work only the user can do, such as studying, tidying or finishing a project. Fill title with the smallest visible result to reach, duration_minutes (5 to 25) and notes with the first two or three physical steps, one per line.
+- create_task: a saved to-do. Use it only when none of the others moves the task forward. Fill title and notes, and make the title the smallest physical next step.
 
 Rules:
 - Use only facts the user gave. Never invent names, dates, prices or commitments. In a draft, write a missing fact as a short blank in square brackets, such as [recipient name].
+- Choose the tool that finishes the most work for the user. One worry may need two tasks, such as a preparation sheet and a calendar block.
 - If the user mentions several items without details, such as "three emails", make one task for them.
 - effort_minutes is the time the prepared action itself needs from the user, not the whole project.
 - urgency and impact are integers from 1 (low) to 5 (high).
@@ -153,7 +156,16 @@ export function parseAction(
         }
       : action.tool === "draft_reply"
         ? { tool: action.tool, to: action.to, subject: action.subject, body: action.body }
-        : { tool: action.tool, title: action.title || fallbackTitle, notes: action.notes };
+        : action.tool === "write_document"
+          ? { tool: action.tool, title: action.title || fallbackTitle, body: action.body }
+          : action.tool === "focus_sprint"
+            ? {
+                tool: action.tool,
+                title: action.title || fallbackTitle,
+                durationMinutes: action.duration_minutes,
+                notes: action.notes,
+              }
+            : { tool: action.tool, title: action.title || fallbackTitle, notes: action.notes };
 
   const parsed = actionSchema.safeParse(candidate);
   return parsed.success && checkAction(parsed.data, now, timeZone) === null ? parsed.data : null;
@@ -164,6 +176,10 @@ export function toRawAction(action: Action): RawAction {
   if (action.tool === "create_event") {
     const { tool, title, startLocal, durationMinutes, notes } = action;
     return { ...empty, tool, title, start_local: startLocal, duration_minutes: durationMinutes, notes };
+  }
+  if (action.tool === "focus_sprint") {
+    const { tool, title, durationMinutes, notes } = action;
+    return { ...empty, tool, title, duration_minutes: durationMinutes, notes };
   }
   return { ...empty, ...action };
 }

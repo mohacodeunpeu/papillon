@@ -18,14 +18,13 @@
 @layer base {
   html {
     color-scheme: dark;
-    background: var(--color-night);
+    background: radial-gradient(90rem 50rem at 50% -14rem, #11235a 0%, transparent 62%) no-repeat, var(--color-night);
   }
   body {
     font-family: var(--font-sans);
     color: var(--color-ink);
     line-height: 1.55;
     min-height: 100dvh;
-    background: radial-gradient(90rem 44rem at 50% -14rem, #14265a 0%, transparent 62%) no-repeat, var(--color-night);
   }
   h1, h2, h3 {
     font-family: var(--font-display);
@@ -58,7 +57,7 @@
     @apply w-full rounded-xl border border-line bg-night px-4 py-3 text-base text-ink placeholder:text-mist/70 focus:border-pollen focus:outline-none;
   }
   .panel {
-    @apply rounded-3xl border border-line bg-dusk p-5 sm:p-8;
+    @apply rounded-3xl border border-line bg-dusk/85 p-5 backdrop-blur-md sm:p-8;
   }
 }
 
@@ -70,6 +69,31 @@
 }
 .arrive {
   animation: arrive 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The drawn butterfly replaces the particle one when WebGL is missing. */
+.stage-fallback {
+  display: none;
+}
+[data-stage="off"] .stage-fallback {
+  display: block;
+}
+
+@keyframes flap {
+  0%, 100% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(0.42);
+  }
+}
+@keyframes hover {
+  0%, 100% {
+    transform: translateY(-5px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(7px) rotate(3deg);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

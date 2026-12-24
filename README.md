@@ -14,7 +14,15 @@ Built for the Stop Procrastinating track of the Sarvam Year-End Hackathon 2026.
 4. PAPILLON executes it, then reads the result back and compares it with your approval.
 5. **Action Receipt**: your words, the action, the checks and the next move. Each receipt draws its own butterfly from the result's SHA-256.
 
-It can create a calendar file, write a reply or save a task. It never sends messages and never touches your accounts.
+## What it can finish
+
+- **Reserve the time**: a calendar block with an agenda, as an `.ics` file
+- **Write the reply**: the full text, for you to send
+- **Write the document**: a preparation sheet, an outline, a letter
+- **Stay with you**: a focus sprint for work only you can do. The server times it, and you say what you got done
+- **Save a task**: when nothing else moves it forward
+
+In voice mode the next move is presented by itself. It still needs its own yes. PAPILLON never sends messages and never touches your accounts.
 
 ## Sarvam products
 
@@ -53,6 +61,6 @@ npm run benchmark            # 20 requests against the real API, writes BENCHMAR
 
 ## Provenance
 
-All code was written for this hackathon after it opened, with Claude Code as the coding agent. No earlier project code was reused. Dependencies are listed in `package.json`. The fonts, Bricolage Grotesque and Instrument Sans, are under the SIL Open Font License. The butterfly is original SVG.
+All code was written for this hackathon after it opened, with Claude Code as the coding agent. No earlier project code was reused. Dependencies are listed in `package.json`. The fonts, Bricolage Grotesque and Instrument Sans, are under the SIL Open Font License. The butterfly is original: one drawing, sampled into WebGL particles by our own shader.
 
 MIT License.

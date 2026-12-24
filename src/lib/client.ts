@@ -50,6 +50,8 @@ export const api = {
     (await (await request(`/api/runs/${id}/reply`, post({ taskId, action, words }))).json()) as AnswerResult,
   skip: (id: string, taskId: string) => run(`/api/runs/${id}/skip`, post({ taskId })),
   advance: (id: string) => run(`/api/runs/${id}/advance`, post()),
+  finishSprint: (id: string, outcome: string) => run(`/api/runs/${id}/sprint`, post({ outcome })),
+  abandonSprint: (id: string) => run(`/api/runs/${id}/sprint`, { method: "DELETE" }),
   speech: async (id: string) => (await request(`/api/runs/${id}/speech`, post())).blob(),
   artifact: async (id: string) =>
     ((await (await request(`/api/artifacts/${id}`)).json()) as { content: string }).content,

@@ -44,6 +44,8 @@ interface Result {
   blanks: number;
   outcome: string;
   verified: boolean;
+  /** A sprint needs a person, so the benchmark only starts it. */
+  started: boolean;
 }
 
 /** Stands in for the user, who has to fill blanks before approving. */
@@ -76,10 +78,11 @@ async function measure(request: string): Promise<Result> {
       blanks: findBlanks(task.action).length,
       outcome: done.state,
       verified: done.state === "REPORT",
+      started: done.focus != null,
     };
   } catch (error) {
     const outcome = error instanceof SarvamFailure ? error.code : error instanceof Error ? error.message : "unknown";
-    return { request, planMs: Math.round(performance.now() - start), tool: "-", move: "-", blanks: 0, outcome, verified: false };
+    return { request, planMs: Math.round(performance.now() - start), tool: "-", move: "-", blanks: 0, outcome, verified: false, started: false };
   }
 }
 
@@ -108,6 +111,7 @@ Measured on ${new Date().toISOString()} by \`npm run benchmark\`, with ${CONCURR
 This file is generated. Do not edit the numbers by hand.
 
 - First moves executed and verified: ${verified} of ${results.length}
+- First moves that were focus sprints, started but not finished: ${results.filter((result) => result.started).length}
 - Time to a proposal, median: ${percentile(0.5)} ms
 - Time to a proposal, 95th percentile: ${percentile(0.95)} ms
 

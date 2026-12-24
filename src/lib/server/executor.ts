@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Action, Check, Evidence, SavedTask } from "../domain";
+import { MIN_SPRINT_SECONDS, type Action, type Check, type Evidence, type SavedTask } from "../domain";
 import { buildIcs, parseIcs } from "../ics";
 import { describeLocal, fromLocal } from "../time";
 import type { Store } from "./store";
@@ -10,6 +10,24 @@ export interface ExecutionContext {
   runId: string;
   timeZone: string;
   now: Date;
+  /** Present only when a focus sprint has just ended. */
+  sprint?: Sprint;
+}
+
+export interface Sprint {
+  startedAt: string;
+  endedAt: string;
+  /** What the user says they did. PAPILLON reports it as their words, not as a fact it checked. */
+  outcome: string;
+}
+
+const sprintSeconds = (sprint: Sprint) =>
+  Math.round((Date.parse(sprint.endedAt) - Date.parse(sprint.startedAt)) / 1000);
+
+function describeDuration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return [minutes > 0 && `${minutes} min`, (rest > 0 || minutes === 0) && `${rest} s`].filter(Boolean).join(" ");
 }
 
 const sha256 = (content: string) => createHash("sha256").update(content).digest("hex");
@@ -30,6 +48,9 @@ export async function execute(action: Action, context: ExecutionContext): Promis
       end: new Date(start.getTime() + action.durationMinutes * 60_000),
       stamp: context.now,
     });
+  } else if (action.tool === "focus_sprint") {
+    if (!context.sprint) throw new Error("Sprint has not ended");
+    content = JSON.stringify({ ...action, ...context.sprint });
   } else {
     content = JSON.stringify(action);
     if (action.tool === "create_task") {
@@ -83,7 +104,16 @@ export async function verify(
           event.end.getTime() - event.start.getTime() === action.durationMinutes * 60_000,
       },
     );
-  } else if (action.tool === "draft_reply") {
+  } else if (action.tool === "focus_sprint") {
+    const { sprint } = context;
+    checks.push(
+      {
+        label: "Start and end timed by the server",
+        passed: sprint !== undefined && sprintSeconds(sprint) >= MIN_SPRINT_SECONDS,
+      },
+      { label: "Your own account is on record", passed: content === JSON.stringify({ ...action, ...sprint }) },
+    );
+  } else if (action.tool === "draft_reply" || action.tool === "write_document") {
     checks.push({ label: "Text matches your approval", passed: content === JSON.stringify(action) });
   } else {
     const task: SavedTask | null = await context.store.getTask(context.sessionId, artifactId);
@@ -96,7 +126,7 @@ export async function verify(
 }
 
 /** States only what the tool did. "Saved" is never described as "sent". */
-export function describeResult(action: Action): { action: string; result: string } {
+export function describeResult(action: Action, sprint?: Sprint): { action: string; result: string } {
   switch (action.tool) {
     case "create_event":
       return {
@@ -107,6 +137,18 @@ export function describeResult(action: Action): { action: string; result: string
       return {
         action: `Reply written: ${action.subject}`,
         result: "Your reply is saved and ready to send. It has not been sent.",
+      };
+    case "write_document":
+      return {
+        action: `Document written: ${action.title}`,
+        result: "The full text is saved. You can copy it or download it.",
+      };
+    case "focus_sprint":
+      return {
+        action: `Sprint finished: ${action.title}`,
+        result: sprint
+          ? `You worked for ${describeDuration(sprintSeconds(sprint))}. In your words: “${sprint.outcome}”`
+          : "The sprint has started.",
       };
     case "create_task":
       return {

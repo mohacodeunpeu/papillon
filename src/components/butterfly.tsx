@@ -1,15 +1,5 @@
 import { useId, type CSSProperties } from "react";
-
-const FOREWING = "M2,-9 C14,-38 52,-74 88,-66 C101,-62 95,-38 80,-21 C64,-4 34,3 2,-1 Z";
-const HINDWING = "M2,1 C28,0 58,4 65,21 C71,38 55,59 39,57 C23,54 9,30 2,9 Z";
-const VEINS = [
-  "M4,-7 C30,-32 58,-52 84,-58",
-  "M4,-6 C34,-24 62,-36 88,-42",
-  "M4,-4 C34,-13 60,-19 80,-22",
-  "M4,3 C28,8 48,14 63,24",
-  "M4,5 C24,18 42,34 52,49",
-  "M4,7 C16,26 28,44 38,55",
-];
+import { FOREWING, HINDWING, VEINS } from "./stage/wings";
 
 /** Turns a receipt's SHA-256 into a stable list of numbers between 0 and 1. */
 function numbersFrom(hash: string): number[] {
@@ -23,10 +13,12 @@ interface Props {
   level?: number;
   /** A receipt hash. It draws a wing pattern that belongs to that result alone. */
   hash?: string;
+  /** Beats slowly while at rest. */
+  alive?: boolean;
   className?: string;
 }
 
-export function Butterfly({ open, level = 0, hash, className }: Props) {
+export function Butterfly({ open, level = 0, hash, alive = false, className }: Props) {
   const id = useId();
   const seed = hash ? numbersFrom(hash) : [];
   const at = (index: number, fallback: number) => seed[index] ?? fallback;
@@ -67,6 +59,9 @@ export function Butterfly({ open, level = 0, hash, className }: Props) {
     </g>
   );
 
+  const beat: CSSProperties | undefined = alive
+    ? { animation: `flap ${2.6 + at(18, 0.5) * 1.8}s ease-in-out ${-at(19, 0) * 3}s infinite`, transformOrigin: "0 0" }
+    : undefined;
   const side = (direction: 1 | -1): CSSProperties => ({
     transform: `scaleX(${direction * spread})`,
     transformOrigin: "0 0",
@@ -88,8 +83,12 @@ export function Butterfly({ open, level = 0, hash, className }: Props) {
           <stop offset="1" stopColor="#0a1230" />
         </radialGradient>
       </defs>
-      <g style={side(1)}>{wing}</g>
-      <g style={side(-1)}>{wing}</g>
+      <g style={side(1)}>
+        <g style={beat}>{wing}</g>
+      </g>
+      <g style={side(-1)}>
+        <g style={beat}>{wing}</g>
+      </g>
       <g fill="none" stroke="#c9d6f2" strokeWidth="1.1" strokeLinecap="round">
         <path d="M-1,-15 C-5,-30 -13,-38 -19,-41" />
         <path d="M1,-15 C5,-30 13,-38 19,-41" />

@@ -15,7 +15,7 @@ export type RunState = (typeof RUN_STATES)[number];
 
 export type RunMode = "live" | "demo";
 
-export const TOOL_NAMES = ["create_event", "draft_reply", "create_task"] as const;
+export const TOOL_NAMES = ["create_event", "draft_reply", "write_document", "focus_sprint", "create_task"] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 const LOCAL_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -33,6 +33,17 @@ export const actionSchema = z.discriminatedUnion("tool", [
     to: z.string().trim().max(200),
     subject: z.string().trim().min(1, "Add a subject.").max(200),
     body: z.string().trim().min(1, "The draft is empty.").max(5000),
+  }),
+  z.strictObject({
+    tool: z.literal("write_document"),
+    title: z.string().trim().min(1, "Give the document a title.").max(160),
+    body: z.string().trim().min(1, "The document is empty.").max(8000),
+  }),
+  z.strictObject({
+    tool: z.literal("focus_sprint"),
+    title: z.string().trim().min(1, "Say what the sprint is for.").max(160),
+    durationMinutes: z.number().int().min(5, "At least 5 minutes.").max(60, "At most 60 minutes."),
+    notes: z.string().trim().max(2000),
   }),
   z.strictObject({
     tool: z.literal("create_task"),
@@ -83,6 +94,15 @@ export interface RunEvent {
 /** How the user said yes. A spoken yes keeps the words and Sarvam Prism's probability. */
 export type Approval = { method: "button" } | { method: "voice"; words: string; probability: number };
 
+/** A sprint is the one action the user carries out. The server keeps both ends of the clock. */
+export interface Focus {
+  startedAt: string;
+  endedAt: string | null;
+}
+
+/** Shorter than this, a sprint earns no receipt. */
+export const MIN_SPRINT_SECONDS = 20;
+
 export interface Receipt {
   id: string;
   runId: string;
@@ -108,6 +128,10 @@ export interface Run {
   summary: string;
   tasks: Task[];
   currentTaskId: string | null;
+  /** Set while a focus sprint is running. */
+  focus?: Focus | null;
+  /** How the action now being executed was approved. */
+  approval?: Approval | null;
   events: RunEvent[];
   receipts: Receipt[];
   createdAt: string;
@@ -132,6 +156,6 @@ export function findBlanks(action: Action): string[] {
   const text =
     action.tool === "draft_reply"
       ? `${action.subject}\n${action.body}`
-      : `${action.title}\n${action.notes}`;
+      : `${action.title}\n${action.tool === "write_document" ? action.body : action.notes}`;
   return [...new Set(text.match(/\[[^\]\n]{2,60}\]/g) ?? [])];
 }

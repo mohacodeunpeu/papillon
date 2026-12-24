@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import type { Action, Run } from "@/lib/domain";
 import { parseIcs } from "@/lib/ics";
-import { advance, approve, skip, spokenText, startRun } from "@/lib/server/engine";
+import { abandonSprint, advance, approve, finishSprint, skip, spokenText, startRun } from "@/lib/server/engine";
 import { SqliteStore } from "@/lib/server/sqlite-store";
 
 const NOW = new Date("2026-12-26T09:00:00Z");
 const PARIS = "Europe/Paris";
 const ME = "session-a";
 const now = () => NOW;
+const at = (seconds: number) => () => new Date(NOW.getTime() + seconds * 1000);
 
 let store: SqliteStore;
 let run: Run;
@@ -44,7 +45,7 @@ describe("the full journey", () => {
     expect(done.state).toBe("REPORT");
     const receipt = done.receipts[0]!;
     expect(receipt.evidence.checks.every((check) => check.passed)).toBe(true);
-    expect(receipt.next?.title).toBe("Answer the first important email");
+    expect(receipt.next?.title).toBe("Walk into the interview with a preparation sheet");
 
     const file = await store.getArtifact(ME, receipt.evidence.artifactId);
     const event = parseIcs(file!.content)!;
@@ -53,16 +54,86 @@ describe("the full journey", () => {
     expect(spokenText(done)).toContain("Done, and checked.");
   });
 
-  it("runs all three tools, one approval each", async () => {
-    let state = await advance(store, ME, (await approveCurrent(run)).id);
+  it("finishes every move of the plan, one approval each", async () => {
+    let state = await approveCurrent(await advance(store, ME, (await approveCurrent(run)).id));
+    const sheet = state.receipts[1]!;
+    expect(sheet.tool).toBe("write_document");
+    expect((await store.getArtifact(ME, sheet.evidence.artifactId))!.content).toContain("Three stories");
+
     const draft = { tool: "draft_reply", to: "", subject: "Re: hello", body: "You will hear from me Friday." };
-    state = await approveCurrent(state, draft);
-    expect(state.receipts[1]!.result).toContain("has not been sent");
+    state = await approveCurrent(await advance(store, ME, state.id), draft);
+    expect(state.receipts[2]!.result).toContain("has not been sent");
+
     state = await approveCurrent(await advance(store, ME, state.id));
-    expect(state.receipts).toHaveLength(3);
-    expect(state.receipts[2]!.next).toBeNull();
-    expect(await store.listTasks(ME)).toHaveLength(1);
+    state = await finishSprint({ store, sessionId: ME, runId: state.id, outcome: "Listed it all", now: at(605) });
+    expect(state.receipts).toHaveLength(4);
+    expect(state.receipts[3]!.next).toBeNull();
     await expect(advance(store, ME, state.id)).rejects.toMatchObject({ httpStatus: 409 });
+  });
+
+  it("saves a task on the list", async () => {
+    const plain = await startRun({
+      store,
+      sessionId: ME,
+      mode: "demo",
+      intention: "help",
+      timeZone: PARIS,
+      propose: async (at) => {
+        const proposal = demoProposal(at, PARIS);
+        const first = proposal.tasks[0]!;
+        return { ...proposal, tasks: [{ ...first, action: { ...first.action, tool: "create_task" } }] };
+      },
+      now,
+    });
+    expect((await approveCurrent(plain)).state).toBe("REPORT");
+    expect(await store.listTasks(ME)).toHaveLength(1);
+  });
+});
+
+describe("focus sprint", () => {
+  let sprint: Run;
+  const finish = (seconds: number, outcome = "Listed what is left") =>
+    finishSprint({ store, sessionId: ME, runId: sprint.id, outcome, now: at(seconds) });
+
+  beforeEach(async () => {
+    let state = run;
+    while (current(state).action.tool !== "focus_sprint") {
+      state = await skip(store, ME, state.id, state.currentTaskId!);
+    }
+    sprint = await approveCurrent(state);
+  });
+
+  it("stays in progress, without a receipt, until the user says it is over", async () => {
+    expect(sprint.state).toBe("EXECUTE");
+    expect(sprint.receipts).toEqual([]);
+    expect(spokenText(sprint)).toContain("10 minutes start now");
+    const done = await finish(432);
+    expect(done.state).toBe("REPORT");
+    expect(done.receipts[0]!.result).toBe("You worked for 7 min 12 s. In your words: “Listed what is left”");
+    expect(done.focus).toBeNull();
+  });
+
+  it("gives no receipt for a sprint of a few seconds", async () => {
+    await expect(finish(3)).rejects.toMatchObject({ httpStatus: 422 });
+    expect((await store.getRun(ME, sprint.id))!.run.state).toBe("EXECUTE");
+  });
+
+  it("ends once when finished twice at the same moment", async () => {
+    const results = await Promise.allSettled([finish(60), finish(60)]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(await store.listReceipts(ME)).toHaveLength(1);
+  });
+
+  it("can be abandoned without a receipt, then offered again", async () => {
+    const stopped = await abandonSprint(store, ME, sprint.id);
+    expect(stopped.state).toBe("FAILED");
+    expect(stopped.receipts).toEqual([]);
+    expect((await advance(store, ME, stopped.id)).currentTaskId).toBe(sprint.currentTaskId);
+    await expect(finish(60)).rejects.toMatchObject({ httpStatus: 409 });
+  });
+
+  it("belongs to one visitor", async () => {
+    await expect(abandonSprint(store, "session-b", sprint.id)).rejects.toMatchObject({ httpStatus: 404 });
   });
 });
 
@@ -133,7 +204,9 @@ describe("skipping and erasing", () => {
   it("offers the next task, then refuses when none is left", async () => {
     let state = await skip(store, ME, run.id, run.currentTaskId!);
     expect(state.tasks[0]!.status).toBe("skipped");
-    state = await skip(store, ME, run.id, state.currentTaskId!);
+    while (state.tasks.some((task) => task.status === "queued")) {
+      state = await skip(store, ME, run.id, state.currentTaskId!);
+    }
     await expect(skip(store, ME, run.id, state.currentTaskId!)).rejects.toMatchObject({ httpStatus: 409 });
   });
 

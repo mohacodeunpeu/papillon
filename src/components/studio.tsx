@@ -4,9 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DEMO_INTENTION } from "@/lib/demo";
 import type { Action, Run, RunState } from "@/lib/domain";
 import { api, messageOf } from "@/lib/client";
-import { Butterfly } from "./butterfly";
 import { FirstMove } from "./first-move";
+import { FocusSprint } from "./focus-sprint";
+import { LandingStory } from "./landing-story";
+import { PlanPath } from "./plan-path";
 import { ReceiptCard } from "./receipt-card";
+import { burstStage, setStageSpeaking, StagePlace } from "./stage/stage";
 import { Timeline } from "./timeline";
 import { MAX_SECONDS, useRecorder } from "./use-recorder";
 
@@ -15,16 +18,16 @@ const SILENCE = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+A
 
 const RUN_KEY = "papillon.run";
 
-/** The wings open as an intention gets closer to a finished action. */
-const WINGS: Record<RunState, number> = {
-  INPUT: 0.1,
-  UNDERSTAND: 0.25,
-  PLAN: 0.4,
-  APPROVAL: 0.55,
-  EXECUTE: 0.7,
-  VERIFY: 0.85,
+/** Scattered, then a chrysalis while a move waits for approval, then wings. */
+const FORM: Record<RunState, number> = {
+  INPUT: 0,
+  UNDERSTAND: 0.2,
+  PLAN: 0.35,
+  APPROVAL: 0.47,
+  EXECUTE: 0.6,
+  VERIFY: 0.8,
   REPORT: 1,
-  FAILED: 0.1,
+  FAILED: 0.15,
 };
 
 type Pending = "transcribing" | "planning" | "acting" | null;
@@ -41,7 +44,13 @@ export function Studio() {
   const [asked, setAsked] = useState<string | null>(null);
   const voice = useRef(false);
   const player = useRef<HTMLAudioElement | null>(null);
-  const top = useRef<HTMLDivElement | null>(null);
+  /** After a spoken report, the next move is presented without a tap. It still needs its own yes. */
+  const goOn = useRef<(run: Run) => void>(() => undefined);
+
+  useEffect(() => {
+    setStageSpeaking(speaking);
+    return () => setStageSpeaking(false);
+  }, [speaking]);
 
   useEffect(() => {
     let current = true;
@@ -86,7 +95,9 @@ export function Studio() {
         audio.onended = () => {
           URL.revokeObjectURL(url);
           setSpeaking(false);
-          if (voice.current && target.state === "APPROVAL") setAsked(target.currentTaskId);
+          if (!voice.current) return;
+          if (target.state === "APPROVAL") setAsked(target.currentTaskId);
+          if (target.state === "REPORT" && target.receipts.at(-1)?.next) goOn.current(target);
         };
         audio.src = url;
         await audio.play();
@@ -104,7 +115,8 @@ export function Studio() {
       sessionStorage.setItem(RUN_KEY, result.id);
       setAsked(null);
       setRun(result);
-      top.current?.scrollIntoView({ block: "start" });
+      if (result.state === "REPORT") burstStage();
+      window.scrollTo(0, 0);
       if (voice.current && result.mode === "live" && result.state !== "FAILED") void say(result);
     },
     [say],
@@ -140,6 +152,10 @@ export function Studio() {
     },
     [hush, show],
   );
+
+  useEffect(() => {
+    goOn.current = (target) => void work("acting", () => api.advance(target.id));
+  }, [work]);
 
   const plan = useCallback(
     async (intention: string) => {
@@ -183,45 +199,65 @@ export function Studio() {
     </p>
   );
 
-  if (run || pending === "planning") {
-    const state: RunState = pending === "planning" ? "UNDERSTAND" : pending === "acting" ? "EXECUTE" : run!.state;
-    const task = run?.tasks.find((candidate) => candidate.id === run.currentTaskId);
-    const receipt = run?.receipts.at(-1);
+  if (pending === "planning") {
+    return (
+      <main className="mx-auto flex max-w-3xl flex-col items-center px-5 pb-24 text-center">
+        <StagePlace form={FORM.UNDERSTAND} className="h-[50svh] w-full" />
+        <p role="status" className="font-display text-3xl font-semibold sm:text-4xl">
+          Finding the one thing to do first
+        </p>
+        <blockquote className="mt-5 line-clamp-5 max-w-xl text-lg text-mist">“{heard}”</blockquote>
+      </main>
+    );
+  }
+
+  if (run) {
+    const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId);
+    const receipt = run.receipts.at(-1);
     const act = (job: () => Promise<Run>) => void work("acting", job);
 
+    if (run.state === "EXECUTE" && run.focus && task?.action.tool === "focus_sprint") {
+      return (
+        <main className="mx-auto max-w-5xl space-y-5 px-5 pb-24">
+          {alert}
+          <FocusSprint
+            run={run}
+            action={task.action}
+            startedAt={run.focus.startedAt}
+            busy={pending !== null}
+            onFinish={(outcome) => act(() => api.finishSprint(run.id, outcome))}
+            onAbandon={() => act(() => api.abandonSprint(run.id))}
+          />
+        </main>
+      );
+    }
+
+    const state: RunState = pending === "acting" && run.state === "APPROVAL" ? "EXECUTE" : run.state;
     return (
-      <main ref={top} className="mx-auto grid max-w-5xl gap-5 px-5 pb-24 lg:grid-cols-[17rem_1fr] lg:gap-14">
+      <main className="mx-auto grid max-w-6xl gap-5 px-5 pb-24 lg:grid-cols-[22rem_1fr] lg:gap-16">
         <aside className="lg:sticky lg:top-6 lg:self-start">
-          <div className="flex items-center gap-4 lg:block">
-            <Butterfly open={WINGS[state]} className="w-24 shrink-0 lg:mx-auto lg:w-56" />
-            <blockquote className="line-clamp-4 text-mist lg:mt-4 lg:line-clamp-none">
-              “{run?.intention ?? heard}”
-            </blockquote>
-          </div>
-          {run?.mode === "demo" && (
-            <p className="mt-3 text-sm text-pollen">
-              Guided demo with sample data. No Sarvam call was made. The actions are real.
+          <StagePlace
+            form={FORM[state]}
+            hash={run.state === "REPORT" ? receipt?.evidence.sha256 : undefined}
+            className="h-32 w-full sm:h-48 lg:h-80"
+          />
+          <blockquote className="mt-2 line-clamp-2 text-center text-mist lg:mt-4 lg:line-clamp-none lg:text-left">
+            “{run.intention}”
+          </blockquote>
+          {run.mode === "demo" && (
+            <p className="mt-3 text-center text-sm text-pollen lg:text-left">
+              Guided demo: scripted plan, no Sarvam call, real actions.
             </p>
           )}
-          <details className="mt-3 lg:hidden">
-            <summary className="py-1 text-mist">Show progress</summary>
-            <div className="mt-4">
-              <Timeline state={state} events={run?.events ?? []} />
-            </div>
-          </details>
           <div className="mt-8 hidden lg:block">
-            <Timeline state={state} events={run?.events ?? []} />
+            <Timeline state={state} events={run.events} />
           </div>
         </aside>
 
         <div className="space-y-5" aria-busy={pending !== null}>
           {alert}
-          {pending === "planning" && (
-            <p role="status" className="py-16 text-center font-display text-2xl">
-              Finding the one thing to do first
-            </p>
-          )}
-          {run && pending !== "planning" && run.state === "APPROVAL" && task && (
+          <PlanPath run={run} />
+          {run.state === "APPROVAL" && task && (
             <FirstMove
               key={task.id}
               run={run}
@@ -234,7 +270,7 @@ export function Studio() {
               onRun={onSpokenAnswer}
             />
           )}
-          {run?.state === "REPORT" && receipt && (
+          {run.state === "REPORT" && receipt && (
             <>
               <ReceiptCard key={receipt.id} receipt={receipt} />
               <div className="flex flex-col gap-3 sm:flex-row">
@@ -254,7 +290,7 @@ export function Studio() {
               </div>
             </>
           )}
-          {run?.state === "FAILED" && (
+          {run.state === "FAILED" && (
             <section className="panel">
               <h2 className="text-2xl font-semibold">That did not work</h2>
               <p className="mt-2 text-mist">{run.events.at(-1)?.detail}. No receipt was issued.</p>
@@ -268,14 +304,20 @@ export function Studio() {
               </button>
             </section>
           )}
-          {run && pending !== "planning" && run.state !== "REPORT" && (
+          <details className="lg:hidden">
+            <summary className="py-1 text-mist">Show progress</summary>
+            <div className="mt-4">
+              <Timeline state={state} events={run.events} />
+            </div>
+          </details>
+          {run.state !== "REPORT" && (
             <div className="flex flex-wrap gap-x-6 gap-y-2">
               <button type="button" className="py-2 text-mist underline underline-offset-4" onClick={startOver}>
                 Start over
               </button>
             </div>
           )}
-          {run?.mode === "live" && pending === null && run.state !== "FAILED" && (
+          {run.mode === "live" && pending === null && run.state !== "FAILED" && (
             <button
               type="button"
               className="button-plain"
@@ -290,19 +332,24 @@ export function Studio() {
   }
 
   return (
-    <main ref={top}>
-      <section className="mx-auto flex max-w-3xl flex-col items-center px-5 pb-20 pt-2 text-center sm:pt-6">
-        <Butterfly
-          open={recorder.recording ? 0.9 : pending ? 0.15 : 0.8}
-          level={recorder.level}
-          className="w-56 sm:w-80"
+    <main>
+      <section className="mx-auto flex min-h-[calc(100svh-5rem)] max-w-4xl flex-col items-center px-5 pb-12 text-center">
+        <StagePlace
+          form={recorder.recording ? 0.12 : pending ? 0.3 : 1}
+          className="h-[38svh] min-h-60 w-full sm:h-[44svh]"
         />
-        <h1 className="mt-4 text-5xl font-bold leading-[1.02] tracking-tight sm:text-7xl">
-          Don’t just plan it. <span className="text-morpho">Do it.</span>
-        </h1>
-        <p className="mt-5 max-w-xl text-lg text-mist">
-          Say what is weighing on you. PAPILLON picks one action, prepares it, and finishes it once you approve.
-        </p>
+        {recorder.recording ? (
+          <p className="font-display text-4xl font-bold tracking-tight sm:text-6xl">Let it all out.</p>
+        ) : (
+          <>
+            <h1 className="text-5xl font-bold leading-[0.98] tracking-tight sm:text-7xl lg:text-8xl">
+              Don’t just plan it. <span className="text-morpho">Do it.</span>
+            </h1>
+            <p className="mt-5 max-w-xl text-lg text-mist">
+              Say what is weighing on you. PAPILLON prepares the first move and finishes it when you say yes.
+            </p>
+          </>
+        )}
 
         <div className="mt-8 w-full max-w-xl space-y-5">
           {alert}
@@ -326,7 +373,11 @@ export function Studio() {
               </button>
               {recorder.recording ? (
                 <div>
-                  <button type="button" className="py-2 text-mist underline underline-offset-4" onClick={recorder.cancel}>
+                  <button
+                    type="button"
+                    className="py-2 text-mist underline underline-offset-4"
+                    onClick={recorder.cancel}
+                  >
                     Cancel
                   </button>
                 </div>
@@ -378,30 +429,9 @@ export function Studio() {
         </div>
       </section>
 
-      <section aria-labelledby="difference" className="mx-auto max-w-5xl px-5 pb-24">
-        <h2 id="difference" className="max-w-2xl text-3xl font-semibold leading-tight sm:text-4xl">
-          An answer leaves the work with you. A receipt means it is done.
-        </h2>
-        <div className="mt-8 grid gap-5 md:grid-cols-2">
-          <div className="rounded-3xl border border-line p-6 text-mist sm:p-8">
-            <h3 className="text-lg font-semibold text-ink">What an assistant says</h3>
-            <p className="mt-3">
-              “Here are 15 tips to manage your time. First, make a list. Then block time for your interview…”
-            </p>
-          </div>
-          <div className="rounded-3xl border border-morpho/40 bg-dusk p-6 sm:p-8">
-            <h3 className="text-lg font-semibold text-morpho">What PAPILLON leaves behind</h3>
-            <p className="mt-3">
-              A calendar block, a finished reply or a saved task. You edit it, you approve it, then PAPILLON reads it
-              back to check that it matches.
-            </p>
-          </div>
-        </div>
-        <p className="mt-8 max-w-2xl text-mist">
-          It never sends a message or touches your accounts. Voice and planning run on Sarvam AI. Results are tied to
-          this browser, and you can erase them from the Finished page.
-        </p>
-      </section>
+      {!recorder.recording && pending === null && (
+        <LandingStory onStart={() => window.scrollTo({ top: 0, behavior: "smooth" })} />
+      )}
     </main>
   );
 }
