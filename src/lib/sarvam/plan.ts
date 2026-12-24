@@ -87,17 +87,26 @@ async function askLive<T>(
 ): Promise<T | null> {
   // The SDK's streaming call has no timeout or retry of its own.
   const abortSignal = AbortSignal.timeout(45_000);
-  const chunks = await client.chat.completionsV2(
-    { ...requestFor(messages, reasoning, format), stream: true },
-    { abortSignal },
-  );
   let content = "";
-  for await (const chunk of chunks) {
-    const parsed = chunkSchema.safeParse(chunk);
-    const piece = parsed.success ? parsed.data.choices[0]?.delta?.content : null;
-    if (!piece) continue;
-    content += piece;
-    if (piece.includes('"')) onText(content);
+  try {
+    const chunks = await client.chat.completionsV2(
+      { ...requestFor(messages, reasoning, format), stream: true },
+      { abortSignal },
+    );
+    for await (const chunk of chunks) {
+      const parsed = chunkSchema.safeParse(chunk);
+      const piece = parsed.success ? parsed.data.choices[0]?.delta?.content : null;
+      if (!piece) continue;
+      content += piece;
+      if (piece.includes('"')) onText(content);
+    }
+  } catch (error) {
+    // A dropped or refused stream is worth one plain request. A bad key, an empty balance,
+    // a rate limit or 45 lost seconds are not.
+    if (abortSignal.aborted) throw new SarvamFailure("timeout");
+    const { code } = toFailure(error);
+    if (code !== "unavailable" && code !== "bad_request") throw error;
+    return null;
   }
   return parseContent(content, format);
 }

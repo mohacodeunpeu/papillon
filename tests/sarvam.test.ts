@@ -22,7 +22,7 @@ interface Call {
   body: unknown;
 }
 
-function network(...replies: { status?: number; json?: unknown; stream?: string }[]) {
+function network(...replies: { status?: number; json?: unknown; stream?: BodyInit }[]) {
   const calls: Call[] = [];
   const impl = (async (input: string | URL | Request, init?: RequestInit) => {
     calls.push({ url: String(input), headers: new Headers(init?.headers), body: init?.body });
@@ -117,6 +117,26 @@ describe("Sarvam 105B, read while it writes", () => {
     );
     expect(await propose(client, "help", NOW, ZONE, () => undefined)).toEqual(proposal);
     expect(json(calls[1])).toMatchObject({ stream: false, reasoning_effort: null });
+  });
+
+  it("falls back to a plain request when streaming is refused or the connection drops", async () => {
+    const dropped = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sse('{"summary":"Half').replace("data: [DONE]\n\n", "")));
+        controller.error(new TypeError("terminated"));
+      },
+    });
+    for (const broken of [{ status: 400, json: { error: { message: "x", code: "y" } } }, { stream: dropped }]) {
+      const { client, calls } = network(broken, { json: chat(JSON.stringify(proposal)) });
+      expect(await propose(client, "help", NOW, ZONE, () => undefined)).toEqual(proposal);
+      expect(calls).toHaveLength(2);
+    }
+  });
+
+  it("does not spend a second request on a refused key", async () => {
+    const { client, calls } = network({ status: 403, json: { error: { message: "x", code: "y" } } });
+    await expect(propose(client, "help", NOW, ZONE, () => undefined)).rejects.toMatchObject({ code: "auth" });
+    expect(calls).toHaveLength(1);
   });
 
   it("maps an error before the first token", async () => {
