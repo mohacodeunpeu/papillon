@@ -10,6 +10,7 @@ export type FailureCode =
   | "unavailable"
   | "bad_request"
   | "bad_response"
+  | "bad_revision"
   | "no_speech";
 
 const MESSAGES: Record<FailureCode, string> = {
@@ -22,6 +23,7 @@ const MESSAGES: Record<FailureCode, string> = {
   unavailable: "Sarvam could not be reached. Nothing was executed. Try again.",
   bad_request: "Sarvam could not process that input. Try a shorter or clearer one.",
   bad_response: "The plan that came back was not usable, so nothing was executed. Try rephrasing.",
+  bad_revision: "That change could not be applied. Edit the fields below instead.",
   no_speech: "No speech was detected. Move closer to the microphone and try again.",
 };
 
@@ -35,6 +37,7 @@ const HTTP_STATUS: Record<FailureCode, number> = {
   unavailable: 502,
   bad_request: 422,
   bad_response: 502,
+  bad_revision: 422,
   no_speech: 422,
 };
 

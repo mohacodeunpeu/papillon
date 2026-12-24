@@ -5,6 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** Saaras accepts up to 30 seconds per request, so stop just before that. */
 export const MAX_SECONDS = 28;
 
+/** Short answers end by themselves after a pause. */
+const SPEECH_LEVEL = 0.12;
+const PAUSE_SECONDS = 1.4;
+const NO_SPEECH_SECONDS = 8;
+
 const TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
 
 interface Session {
@@ -21,7 +26,11 @@ function release(session: Session) {
   void session.context.close();
 }
 
-export function useRecorder(onAudio: (audio: Blob) => void, onError: (message: string) => void) {
+export function useRecorder(
+  onAudio: (audio: Blob) => void,
+  onError: (message: string) => void,
+  { stopOnSilence = false }: { stopOnSilence?: boolean } = {},
+) {
   const [recording, setRecording] = useState(false);
   const [level, setLevel] = useState(0);
   const [seconds, setSeconds] = useState(0);
@@ -56,14 +65,20 @@ export function useRecorder(onAudio: (audio: Blob) => void, onError: (message: s
       const chunks: Blob[] = [];
       const active: Session = { recorder, stream, context, frame: 0, keep: true };
       const startedAt = performance.now();
+      let lastSpeech: number | null = null;
 
       const tick = () => {
         analyser.getByteTimeDomainData(samples);
         const power = samples.reduce((sum, value) => sum + ((value - 128) / 128) ** 2, 0) / samples.length;
-        setLevel(Math.min(1, Math.sqrt(power) * 5));
+        const loudness = Math.min(1, Math.sqrt(power) * 5);
+        setLevel(loudness);
         const elapsed = (performance.now() - startedAt) / 1000;
         setSeconds(Math.floor(elapsed));
-        if (elapsed >= MAX_SECONDS) finish(true);
+        if (loudness > SPEECH_LEVEL) lastSpeech = elapsed;
+        const paused = lastSpeech !== null && elapsed - lastSpeech > PAUSE_SECONDS;
+        const silent = lastSpeech === null && elapsed > NO_SPEECH_SECONDS;
+        if (elapsed >= MAX_SECONDS || (stopOnSilence && paused)) finish(true);
+        else if (stopOnSilence && silent) finish(false);
         else active.frame = requestAnimationFrame(tick);
       };
 
@@ -92,7 +107,7 @@ export function useRecorder(onAudio: (audio: Blob) => void, onError: (message: s
     } finally {
       starting.current = false;
     }
-  }, [finish, onAudio, onError]);
+  }, [finish, onAudio, onError, stopOnSilence]);
 
   useEffect(
     () => () => {

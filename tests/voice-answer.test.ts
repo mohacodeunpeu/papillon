@@ -1,0 +1,149 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { demoProposal } from "@/lib/demo";
+import type { Action, Run } from "@/lib/domain";
+import { toRawAction } from "@/lib/planner";
+import { createClient } from "@/lib/sarvam/client";
+import { decide, type Reply } from "@/lib/sarvam/decide";
+import { revise } from "@/lib/sarvam/plan";
+import { answer, startRun } from "@/lib/server/engine";
+import { SqliteStore } from "@/lib/server/sqlite-store";
+
+const NOW = new Date("2026-12-26T09:00:00Z");
+const ZONE = "Europe/Paris";
+const ACTION: Action = {
+  tool: "create_event",
+  title: "Prep",
+  startLocal: "2026-12-27T10:00",
+  durationMinutes: 45,
+  notes: "",
+};
+
+function network(json: unknown) {
+  const bodies: Record<string, unknown>[] = [];
+  const urls: string[] = [];
+  const client = createClient((async (input: string | URL | Request, init?: RequestInit) => {
+    urls.push(String(input));
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return Response.json(json);
+  }) as typeof fetch);
+  return { client, bodies, urls };
+}
+
+const prism = (choice: Reply, probability: number) => ({
+  model: "sarvam-prism",
+  answers: { reply: { type: "choice", choice, confidence: probability, probabilities: { [choice]: probability } } },
+  usage: { input_tokens: 90, output_tokens: 0 },
+});
+
+beforeEach(() => vi.stubEnv("SARVAM_API_KEY", "test-key-not-real"));
+
+describe("Sarvam Prism decision", () => {
+  it("accepts a confident yes", async () => {
+    const { client, bodies, urls } = network(prism("approve", 0.97));
+    expect(await decide(client, "Yes, do it", ACTION)).toEqual({ reply: "approve", probability: 0.97 });
+    expect(urls[0]).toBe("https://api.sarvam.ai/v2/systemone");
+    expect(bodies[0]).toMatchObject({ model: "sarvam-prism", state: { user_reply: "Yes, do it" } });
+  });
+
+  it("treats a yes below the threshold as unclear", async () => {
+    const { client } = network(prism("approve", 0.89));
+    expect((await decide(client, "Yeah I guess", ACTION)).reply).toBe("unclear");
+  });
+
+  it.each(["Yes but at 6 pm", "Don't do it", "Yes, wait", "OK, if it is free"])(
+    "never lets the model turn %j into a yes",
+    async (words) => {
+      const { client } = network(prism("approve", 0.99));
+      expect((await decide(client, words, ACTION)).reply).toBe("unclear");
+    },
+  );
+
+  it("rejects an answer outside the schema", async () => {
+    const { client } = network({ model: "sarvam-prism", answers: {} });
+    await expect(decide(client, "yes", ACTION)).rejects.toMatchObject({ code: "bad_response" });
+  });
+});
+
+describe("spoken change", () => {
+  const chat = (action: unknown) => ({
+    id: "c",
+    object: "chat.completion",
+    created: 1,
+    model: "sarvam-105b",
+    choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(action) } }],
+  });
+
+  it("returns the edited action", async () => {
+    const { client, bodies } = network(chat({ ...toRawAction(ACTION), start_local: "2026-12-27T18:00" }));
+    expect(await revise(client, ACTION, "make it 6 pm", NOW, ZONE)).toEqual({
+      ...ACTION,
+      startLocal: "2026-12-27T18:00",
+    });
+    expect(bodies[0]).toHaveProperty("reasoning_effort", null);
+  });
+
+  it.each([
+    ["another tool", { tool: "create_task" }],
+    ["a past date", { start_local: "2020-01-01T10:00" }],
+  ])("refuses %s", async (_, patch) => {
+    const { client } = network(chat({ ...toRawAction(ACTION), ...patch }));
+    await expect(revise(client, ACTION, "x", NOW, ZONE)).rejects.toMatchObject({ code: "bad_revision" });
+  });
+});
+
+describe("acting on the answer", () => {
+  let store: SqliteStore;
+  let run: Run;
+  const later = { ...ACTION, startLocal: "2026-12-27T18:00" };
+  const say = (reply: Reply, action: unknown = run.tasks[0]!.action) =>
+    answer({
+      store,
+      sessionId: "a",
+      runId: run.id,
+      taskId: run.currentTaskId!,
+      action,
+      words: "words",
+      decide: async () => ({ reply, probability: 0.95 }),
+      revise: async () => later,
+      now: () => NOW,
+    });
+
+  beforeEach(async () => {
+    store = new SqliteStore(":memory:");
+    run = await startRun({
+      store,
+      sessionId: "a",
+      mode: "live",
+      intention: "help",
+      timeZone: ZONE,
+      propose: async (now) => demoProposal(now, ZONE),
+      now: () => NOW,
+    });
+  });
+
+  it("executes a yes and keeps the words in the receipt", async () => {
+    const result = await say("approve");
+    expect(result).toMatchObject({
+      kind: "approved",
+      run: { state: "REPORT", receipts: [{ approval: { method: "voice", words: "words", probability: 0.95 } }] },
+    });
+  });
+
+  it.each(["change", "unclear"] as const)("executes nothing on %s", async (reply) => {
+    const result = await say(reply);
+    expect(result.kind).toBe(reply === "change" ? "changed" : "unclear");
+    expect((await store.getRun("a", run.id))!.run).toEqual(run);
+  });
+
+  it("skips on a no", async () => {
+    expect(await say("skip")).toMatchObject({ kind: "skipped", run: { state: "APPROVAL", receipts: [] } });
+  });
+
+  it("applies the permission check to a spoken yes as well", async () => {
+    const past = { ...run.tasks[0]!.action, startLocal: "2020-01-01T10:00" };
+    await expect(say("approve", past)).rejects.toMatchObject({ httpStatus: 422 });
+    await expect(say("approve", { tool: "create_task", title: "x", notes: "" })).rejects.toMatchObject({
+      httpStatus: 422,
+    });
+  });
+});

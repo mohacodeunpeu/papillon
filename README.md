@@ -10,7 +10,7 @@ Built for the Stop Procrastinating track of the Sarvam Year-End Hackathon 2026.
 
 1. You talk for up to 28 seconds, or type.
 2. **FIRST MOVE**: you see one action, not fifteen. The others wait.
-3. You edit it and approve it. Nothing runs before that.
+3. You tap to approve, or answer aloud: "yes, do it", "not this one", "make it 6 pm". Any doubt runs nothing.
 4. PAPILLON executes it, then reads the result back and compares it with your approval.
 5. **Action Receipt**: your words, the action, the checks and the next move. Each receipt draws its own butterfly from the result's SHA-256.
 
@@ -21,7 +21,8 @@ It can create a calendar file, write a reply or save a task. It never sends mess
 | Product | Role |
 | --- | --- |
 | Saaras v4 | Turns your voice into text |
-| Sarvam 105B | Breaks it into tasks and prepares each action |
+| Sarvam 105B | Breaks it into tasks, prepares each action and applies spoken changes |
+| Sarvam Prism | Decides whether your spoken answer was a clear yes, with a probability |
 | Bulbul v4 Flash | Reads the move and the receipt aloud |
 
 ## Run it

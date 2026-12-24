@@ -6,7 +6,8 @@ import { DEMO_INTENTION } from "@/lib/demo";
 import { buildPlan } from "@/lib/planner";
 import { createClient } from "@/lib/sarvam/client";
 import { SarvamFailure } from "@/lib/sarvam/errors";
-import { propose } from "@/lib/sarvam/plan";
+import { decide } from "@/lib/sarvam/decide";
+import { propose, revise } from "@/lib/sarvam/plan";
 import { speak } from "@/lib/sarvam/speak";
 import { transcribe } from "@/lib/sarvam/transcribe";
 
@@ -43,7 +44,7 @@ async function main() {
     console.log("SKIP Saaras v4: no audio to transcribe");
   }
   const now = new Date();
-  await step(
+  const proposal = await step(
     "Sarvam 105B",
     () => propose(client, DEMO_INTENTION, now, ZONE),
     (proposal) => {
@@ -51,6 +52,17 @@ async function main() {
       return `${plan.tasks.length} tasks, ${plan.downgraded} downgraded\n${JSON.stringify(plan.tasks, null, 2)}`;
     },
   );
+  const action = proposal && buildPlan(proposal, now, ZONE).tasks[0]?.action;
+  if (action) {
+    for (const words of ["Yes, do it", "No, not this one", "Make the title shorter", "What is the weather?"]) {
+      await step(`Sarvam Prism "${words}"`, () => decide(client, words, action), JSON.stringify);
+    }
+    await step(
+      "Sarvam 105B spoken change",
+      () => revise(client, action, "Make the title shorter", now, ZONE),
+      (changed) => JSON.stringify(changed),
+    );
+  }
   process.exitCode = failed ? 1 : 0;
 }
 

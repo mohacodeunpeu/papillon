@@ -12,9 +12,12 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - Adapters for Saaras v4, Sarvam 105B and Bulbul v4 Flash, with timeouts, validation and a spend cap
 - Voice and text interface, FIRST MOVE, Action Receipt, finished actions and a guided demo
 
+- Later the same evening: spoken approval guarded by Sarvam Prism, spoken changes, and a Postgres store
+
 **Checked**
 
-- 45 automated tests, type check, lint and production build
+- 68 automated tests, type check, lint and production build
+- Voice loop driven in Chrome with a stubbed Sarvam network: speak, hear the question, change the time, approve, receipt
 - Guided demo driven in Chrome at 1280 px and 375 px: three moves, file download, page reload, erase
 
 **Found**
@@ -23,5 +26,5 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 
 **Not done**
 
-- No call to the real Sarvam API yet. The adapters are tested against a stubbed network only
+- No call to the real Sarvam API yet. Everything that involves Sarvam is tested against a stubbed network only
 - No public deployment yet

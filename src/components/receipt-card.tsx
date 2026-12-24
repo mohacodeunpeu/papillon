@@ -20,6 +20,17 @@ export function ReceiptCard({ receipt }: { receipt: Receipt }) {
           <dt className="text-sm text-mist">You said</dt>
           <dd className="mt-1">“{receipt.intention}”</dd>
         </div>
+        {receipt.approval.method === "voice" && (
+          <div>
+            <dt className="text-sm text-mist">You approved by voice</dt>
+            <dd className="mt-1">
+              “{receipt.approval.words}”
+              <span className="ml-2 text-sm text-mist">
+                Sarvam Prism: {Math.floor(receipt.approval.probability * 100)}% sure it was a yes
+              </span>
+            </dd>
+          </div>
+        )}
         <div>
           <dt className="text-sm text-mist">Checked after execution</dt>
           <dd>

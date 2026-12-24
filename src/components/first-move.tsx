@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { findBlanks, type Action, type Run, type Task } from "@/lib/domain";
+import { VoiceAnswer } from "./voice-answer";
 
 const APPROVE_LABEL: Record<Action["tool"], string> = {
   create_event: "Create this calendar block",
@@ -126,10 +127,16 @@ interface Props {
   busy: boolean;
   onApprove: (action: Action) => void;
   onSkip: () => void;
+  autoListen: boolean;
+  onListen: () => void;
+  onRun: (run: Run) => void;
 }
 
-export function FirstMove({ run, task, busy, onApprove, onSkip }: Props) {
+export function FirstMove({ run, task, busy: working, onApprove, onSkip, autoListen, onListen, onRun }: Props) {
   const [action, setAction] = useState<Action>(task.action);
+  const [answering, setAnswering] = useState(false);
+  const busy = working || answering;
+  const onChange = useCallback((changed: Action) => setAction(changed), []);
   const held = run.tasks.filter((other) => other.status === "queued");
   const blanks = findBlanks(action);
 
@@ -140,6 +147,20 @@ export function FirstMove({ run, task, busy, onApprove, onSkip }: Props) {
         {task.title}
       </h2>
       <p className="mt-3 text-lg text-mist">{task.reason}</p>
+
+      {run.mode === "live" && (
+        <VoiceAnswer
+          runId={run.id}
+          taskId={task.id}
+          action={action}
+          disabled={working}
+          autoListen={autoListen}
+          onListen={onListen}
+          onBusy={setAnswering}
+          onRun={onRun}
+          onChange={onChange}
+        />
+      )}
 
       <form
         className="mt-7 space-y-4"

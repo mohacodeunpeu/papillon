@@ -2,12 +2,14 @@ import {
   actionSchema,
   findBlanks,
   type Action,
+  type Approval,
   type Receipt,
   type Run,
   type RunMode,
   type Task,
 } from "../domain";
 import { buildPlan, checkAction, type Proposal } from "../planner";
+import type { Decision } from "../sarvam/decide";
 import { transition } from "../state-machine";
 import { describeResult, execute, verify, type ExecutionContext } from "./executor";
 import type { Store, StoredRun } from "./store";
@@ -124,12 +126,14 @@ export async function approve(options: {
   runId: string;
   taskId: string;
   action: unknown;
+  approval?: Approval;
   now?: () => Date;
 }): Promise<Run> {
   const { store, sessionId, runId, taskId } = options;
   const clock = options.now ?? (() => new Date());
   const loaded = await load(store, sessionId, runId);
   const task = proposedTask(loaded.run, taskId);
+  const approval = options.approval ?? { method: "button" };
   const approvedAt = clock();
   const action = authorize(task.action, options.action, approvedAt, loaded.run.timeZone);
 
@@ -137,7 +141,12 @@ export async function approve(options: {
   let stored = await save(
     store,
     sessionId,
-    transition(updateTask(loaded.run, taskId, { action }), "EXECUTE", "You approved it", approvedAt),
+    transition(
+      updateTask(loaded.run, taskId, { action }),
+      "EXECUTE",
+      approval.method === "voice" ? `You said “${approval.words}”` : "You approved it",
+      approvedAt,
+    ),
     loaded.version,
   );
 
@@ -190,6 +199,7 @@ export async function approve(options: {
     tool: action.tool,
     ...description,
     evidence,
+    approval,
     approvedAt: approvedAt.toISOString(),
     completedAt: completedAt.toISOString(),
     next: next ? { taskId: next.id, title: next.title } : null,
@@ -241,4 +251,57 @@ export function spokenText(run: Run): string | null {
     return `Done, and checked. ${receipt.action}. ${receipt.result}${next}`;
   }
   return null;
+}
+
+export type AnswerResult =
+  | { kind: "approved" | "skipped"; run: Run }
+  /** A new version for the approval screen. Nothing was executed or saved. */
+  | { kind: "changed"; action: Action }
+  | { kind: "unclear" };
+
+/**
+ * Acts on a spoken answer. Only a confident yes executes, and it goes through the same
+ * permission check as the button. A change is offered back and needs its own approval.
+ */
+export async function answer(options: {
+  store: Store;
+  sessionId: string;
+  runId: string;
+  taskId: string;
+  action: unknown;
+  words: string;
+  decide: (words: string, action: Action) => Promise<Decision>;
+  revise: (words: string, action: Action, timeZone: string) => Promise<Action>;
+  now?: () => Date;
+}): Promise<AnswerResult> {
+  const { store, sessionId, runId, taskId, words } = options;
+  const { run } = await load(store, sessionId, runId);
+  const task = proposedTask(run, taskId);
+  const shown = actionSchema.safeParse(options.action);
+  if (!shown.success || shown.data.tool !== task.action.tool) {
+    throw new EngineError("Check the fields first, then answer again.", 422);
+  }
+
+  const { reply, probability } = await options.decide(words, shown.data);
+  switch (reply) {
+    case "approve":
+      return {
+        kind: "approved",
+        run: await approve({
+          store,
+          sessionId,
+          runId,
+          taskId,
+          action: shown.data,
+          approval: { method: "voice", words, probability },
+          now: options.now,
+        }),
+      };
+    case "skip":
+      return { kind: "skipped", run: await skip(store, sessionId, runId, taskId) };
+    case "change":
+      return { kind: "changed", action: await options.revise(words, shown.data, run.timeZone) };
+    case "unclear":
+      return { kind: "unclear" };
+  }
 }

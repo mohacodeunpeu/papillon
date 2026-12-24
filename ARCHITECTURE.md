@@ -7,7 +7,10 @@ flowchart LR
   Typed[Typed text] --> LLM
   LLM -->|proposal| Rules[Validation and ranking<br/>plain code]
   Rules --> Move[FIRST MOVE]
-  Move -->|user edits and approves| Gate[Permission check]
+  Move -->|spoken answer| Prism[Sarvam Prism<br/>yes, no, change or unclear]
+  Prism -->|change| Move
+  Prism -->|clear yes| Gate
+  Move -->|user edits and taps| Gate[Permission check]
   Gate --> Tool[Tool runs once]
   Tool --> Verify[Read back and compare]
   Verify --> Receipt[Action Receipt]
@@ -23,6 +26,16 @@ Sarvam 105B estimates urgency, impact and effort and prepares the action. It can
 3. `authorize` in `engine.ts` re-checks the values the user approved: same tool, valid fields, future date, no `[blanks]`.
 4. `executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
 5. A receipt exists only if every check passed. The spoken report is built from the receipt, not written by the model.
+
+## Approving by voice
+
+A misheard yes is the worst mistake this product can make, so a spoken answer passes three gates:
+
+1. Sarvam Prism must rate "approve" at 90% or more.
+2. Any hesitant word, such as "but", "wait" or "if", blocks the approval whatever the model says.
+3. The approved values go through the same `authorize` check as the button.
+
+"Make it 6 pm" is a change, never an approval. Sarvam 105B edits the action, the screen shows it, and PAPILLON asks again. The receipt keeps the words that approved the action and the probability.
 
 ## State machine
 
@@ -49,6 +62,7 @@ Contracts read from docs.sarvam.ai on 24 December 2026.
 | --- | --- | --- | --- |
 | Speech to text | `saaras:v4` | `POST /speech-to-text` | 30 s per file, `en-IN` |
 | Planning | `sarvam-105b` | `POST /v2/chat/completions` | 4,096 output tokens, low reasoning |
+| Spoken answers | `sarvam-prism` | `POST /v2/systemone` | One choice question |
 | Speech | `bulbul:v4-flash` | `POST /text-to-speech` | 2,500 characters, `en-IN` |
 
 Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeout, retries once at most, validates the response and maps errors to a message that is safe to show. `budget.ts` reserves the worst-case cost before each call and refuses calls above a daily or per-session cap.
@@ -56,12 +70,13 @@ Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeou
 ## Data and privacy
 
 - An unguessable `HttpOnly` cookie identifies a browser. There are no accounts. Every query is scoped to it.
-- SQLite is the store, behind the `Store` interface in `server/store.ts`.
+- `Store` in `server/store.ts` has two implementations that pass the same tests: SQLite for local use, and Postgres when `DATABASE_URL` is set.
+- On Supabase the tables live in a `papillon` schema, because the `public` schema is exposed through its REST API.
 - Audio is sent to Sarvam and is not stored here. Text is stored until the user erases it.
 - The speech route accepts a run id, not text, so it cannot be used as a free text-to-speech proxy.
 
 ## Known limits
 
-- SQLite needs a persistent disk. On serverless hosting such as Vercel, a hosted `Store` is required first.
+- SQLite needs a persistent disk. On Vercel the app refuses to start a session without `DATABASE_URL`.
 - The per-session cap can be reset by clearing cookies. The daily cap cannot.
 - English only. Hindi will be added after the main journey is tested with real voices.

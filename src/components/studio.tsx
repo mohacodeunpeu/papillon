@@ -10,6 +10,9 @@ import { ReceiptCard } from "./receipt-card";
 import { Timeline } from "./timeline";
 import { MAX_SECONDS, useRecorder } from "./use-recorder";
 
+/** One silent sample. Playing it during a tap lets iPhones play the spoken replies that follow. */
+const SILENCE = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
+
 const RUN_KEY = "papillon.run";
 
 /** The wings open as an intention gets closer to a finished action. */
@@ -34,6 +37,8 @@ export function Studio() {
   const [pending, setPending] = useState<Pending>(null);
   const [error, setError] = useState("");
   const [speaking, setSpeaking] = useState(false);
+  /** The task PAPILLON has just finished asking about, so the microphone can open for the answer. */
+  const [asked, setAsked] = useState<string | null>(null);
   const voice = useRef(false);
   const player = useRef<HTMLAudioElement | null>(null);
   const top = useRef<HTMLDivElement | null>(null);
@@ -58,9 +63,17 @@ export function Studio() {
   }, []);
 
   const hush = useCallback(() => {
-    player.current?.pause();
-    player.current = null;
+    if (player.current) {
+      player.current.onended = null;
+      player.current.pause();
+    }
     setSpeaking(false);
+  }, []);
+
+  const unlockAudio = useCallback(() => {
+    player.current ??= new Audio();
+    player.current.src = SILENCE;
+    void player.current.play().catch(() => undefined);
   }, []);
 
   const say = useCallback(
@@ -69,14 +82,13 @@ export function Studio() {
       setSpeaking(true);
       try {
         const url = URL.createObjectURL(await api.speech(target.id));
-        const audio = new Audio(url);
-        player.current = audio;
-        const end = () => {
+        const audio = (player.current ??= new Audio());
+        audio.onended = () => {
           URL.revokeObjectURL(url);
-          if (player.current === audio) setSpeaking(false);
+          setSpeaking(false);
+          if (voice.current && target.state === "APPROVAL") setAsked(target.currentTaskId);
         };
-        audio.onended = end;
-        audio.onerror = end;
+        audio.src = url;
         await audio.play();
       } catch (cause) {
         setSpeaking(false);
@@ -87,17 +99,37 @@ export function Studio() {
     [hush],
   );
 
+  const show = useCallback(
+    (result: Run) => {
+      sessionStorage.setItem(RUN_KEY, result.id);
+      setAsked(null);
+      setRun(result);
+      top.current?.scrollIntoView({ block: "start" });
+      if (voice.current && result.mode === "live" && result.state !== "FAILED") void say(result);
+    },
+    [say],
+  );
+
+  const onSpokenAnswer = useCallback(
+    (result: Run) => {
+      voice.current = true;
+      show(result);
+    },
+    [show],
+  );
+
+  const listening = useCallback(() => {
+    hush();
+    unlockAudio();
+  }, [hush, unlockAudio]);
+
   const work = useCallback(
     async (kind: Exclude<Pending, null>, task: () => Promise<Run>) => {
       setError("");
       setPending(kind);
       hush();
       try {
-        const result = await task();
-        sessionStorage.setItem(RUN_KEY, result.id);
-        setRun(result);
-        top.current?.scrollIntoView({ block: "start" });
-        if (voice.current && result.mode === "live" && result.state !== "FAILED") void say(result);
+        show(await task());
         return true;
       } catch (cause) {
         setError(messageOf(cause));
@@ -106,7 +138,7 @@ export function Studio() {
         setPending(null);
       }
     },
-    [hush, say],
+    [hush, show],
   );
 
   const plan = useCallback(
@@ -197,6 +229,9 @@ export function Studio() {
               busy={pending !== null}
               onApprove={(action: Action) => act(() => api.approve(run.id, task.id, action))}
               onSkip={() => act(() => api.skip(run.id, task.id))}
+              autoListen={asked === task.id}
+              onListen={listening}
+              onRun={onSpokenAnswer}
             />
           )}
           {run?.state === "REPORT" && receipt && (
@@ -277,7 +312,11 @@ export function Studio() {
                 type="button"
                 className="button-approve min-h-16 w-full text-lg sm:w-auto sm:px-12"
                 disabled={pending !== null}
-                onClick={() => (recorder.recording ? recorder.stop() : void recorder.start())}
+                onClick={() => {
+                  unlockAudio();
+                  if (recorder.recording) recorder.stop();
+                  else void recorder.start();
+                }}
               >
                 {recorder.recording
                   ? `I’m done talking (${MAX_SECONDS - recorder.seconds} s left)`

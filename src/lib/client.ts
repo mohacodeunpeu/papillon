@@ -1,4 +1,5 @@
-import type { Receipt, Run, SavedTask } from "./domain";
+import type { Action, Receipt, Run, SavedTask } from "./domain";
+import type { AnswerResult } from "./server/engine";
 
 export interface AppState {
   live: boolean;
@@ -45,6 +46,8 @@ export const api = {
   get: (id: string) => run(`/api/runs/${id}`),
   approve: (id: string, taskId: string, action: unknown) =>
     run(`/api/runs/${id}/approve`, post({ taskId, action })),
+  reply: async (id: string, taskId: string, action: Action, words: string) =>
+    (await (await request(`/api/runs/${id}/reply`, post({ taskId, action, words }))).json()) as AnswerResult,
   skip: (id: string, taskId: string) => run(`/api/runs/${id}/skip`, post({ taskId })),
   advance: (id: string) => run(`/api/runs/${id}/advance`, post()),
   speech: async (id: string) => (await request(`/api/runs/${id}/speech`, post())).blob(),

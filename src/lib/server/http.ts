@@ -1,8 +1,10 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import postgres from "postgres";
 import { IllegalTransitionError } from "../state-machine";
 import { SarvamFailure } from "../sarvam/errors";
 import { EngineError } from "./engine";
+import { PostgresStore } from "./postgres-store";
 import { SqliteStore } from "./sqlite-store";
 import type { Store } from "./store";
 
@@ -11,8 +13,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 
 const globals = globalThis as typeof globalThis & { papillonStore?: Store };
 
+function openStore(): Store {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) {
+    // Serverless disks are wiped between requests, so receipts would silently disappear.
+    if (process.env.VERCEL) throw new Error("DATABASE_URL is required on Vercel");
+    return new SqliteStore(process.env.PAPILLON_DB_PATH || ".data/papillon.db");
+  }
+  // Supabase's transaction pooler does not support prepared statements.
+  const sql = postgres(url, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 });
+  return new PostgresStore((text, params = []) => sql.unsafe(text, params as string[]));
+}
+
 export function getStore(): Store {
-  globals.papillonStore ??= new SqliteStore(process.env.PAPILLON_DB_PATH || ".data/papillon.db");
+  globals.papillonStore ??= openStore();
   return globals.papillonStore;
 }
 

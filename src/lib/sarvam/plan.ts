@@ -1,6 +1,17 @@
 import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
-import { plannerPrompt, proposalJsonSchema, proposalSchema, type Proposal } from "../planner";
+import type { Action } from "../domain";
+import {
+  actionJsonSchema,
+  parseAction,
+  plannerPrompt,
+  proposalJsonSchema,
+  proposalSchema,
+  rawActionSchema,
+  revisionPrompt,
+  toRawAction,
+  type Proposal,
+} from "../planner";
 import { SarvamFailure, toFailure } from "./errors";
 
 /** Starter-plan ceiling for sarvam-105b. Reasoning tokens count against it. */
@@ -24,11 +35,18 @@ function configuredReasoning(): Reasoning {
   return value === "medium" || value === "high" || value === "off" ? value : "low";
 }
 
-async function ask(
+interface Format<T> {
+  name: string;
+  jsonSchema: Record<string, unknown>;
+  schema: z.ZodType<T>;
+}
+
+async function ask<T>(
   client: SarvamAIClient,
   messages: SarvamAI.ChatCompletionRequestMessage[],
   reasoning: Reasoning,
-): Promise<Proposal | null> {
+  format: Format<T>,
+): Promise<T | null> {
   const response = await client.chat.completionsV2(
     {
       model: "sarvam-105b",
@@ -41,7 +59,7 @@ async function ask(
       reasoning_effort: (reasoning === "off" ? null : reasoning) as SarvamAI.ReasoningEffort,
       response_format: {
         type: "json_schema",
-        json_schema: { name: "papillon_plan", strict: true, schema: proposalJsonSchema },
+        json_schema: { name: format.name, strict: true, schema: format.jsonSchema },
       },
     },
     { timeoutInSeconds: 45, maxRetries: 1 },
@@ -50,7 +68,7 @@ async function ask(
   const content = envelope.success ? envelope.data.choices[0]?.message.content : null;
   if (!content) return null;
   try {
-    const parsed = proposalSchema.safeParse(JSON.parse(content));
+    const parsed = format.schema.safeParse(JSON.parse(content));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
@@ -68,12 +86,44 @@ export async function propose(
     { role: "system", content: plannerPrompt(now, timeZone) },
     { role: "user", content: intention },
   ];
+  const format = { name: "papillon_plan", jsonSchema: proposalJsonSchema, schema: proposalSchema };
   try {
     // Reasoning can use up the token budget and leave no JSON, so the one retry runs without it.
     const proposal =
-      (await ask(client, messages, configuredReasoning())) ?? (await ask(client, messages, "off"));
+      (await ask(client, messages, configuredReasoning(), format)) ??
+      (await ask(client, messages, "off", format));
     if (!proposal) throw new SarvamFailure("bad_response", "plan failed validation twice");
     return proposal;
+  } catch (error) {
+    throw toFailure(error);
+  }
+}
+
+/**
+ * Applies a spoken change such as "make it 6 pm" to the prepared action.
+ * The result goes back to the approval screen. It is never executed from here.
+ */
+export async function revise(
+  client: SarvamAIClient,
+  action: Action,
+  words: string,
+  now: Date,
+  timeZone: string,
+): Promise<Action> {
+  const messages: SarvamAI.ChatCompletionRequestMessage[] = [
+    { role: "system", content: revisionPrompt(now, timeZone) },
+    { role: "user", content: JSON.stringify({ action: toRawAction(action), user_said: words }) },
+  ];
+  try {
+    // A small edit that the user is waiting for, so reasoning stays off.
+    const raw = await ask(client, messages, "off", {
+      name: "papillon_action",
+      jsonSchema: actionJsonSchema,
+      schema: rawActionSchema,
+    });
+    const revised = raw && raw.tool === action.tool ? parseAction(raw, "", now, timeZone) : null;
+    if (!revised) throw new SarvamFailure("bad_revision", "revision failed validation");
+    return revised;
   } catch (error) {
     throw toFailure(error);
   }

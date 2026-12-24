@@ -9,13 +9,15 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 - [x] Voice and text interface, FIRST MOVE, Action Receipt, finished actions, guided demo
 - [ ] Each Sarvam API tested with a real key
 - [ ] Full voice journey tested on a real iPhone and a real Mac
-- [ ] Hosted `Store` and public deployment
+- [x] Hosted `Store` (Postgres)
+- [ ] Public deployment
 
 ## P1: makes it better
 
 - [ ] Run the benchmark, then tune the prompt and reasoning level from the results
 - [ ] Compare `sarvam-105b` latency with reasoning low and off
-- [ ] Approve by voice. Sarvam Prism returns yes/no with a probability, so an unclear answer can be refused
+- [x] Approve, refuse or change the action by voice, guarded by Sarvam Prism
+- [ ] Tune the 90% threshold from real recordings
 - [ ] Five short tests with real people, reported with their consent
 
 ## P2: only if P0 and P1 are solid

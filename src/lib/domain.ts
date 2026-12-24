@@ -80,6 +80,9 @@ export interface RunEvent {
   detail: string;
 }
 
+/** How the user said yes. A spoken yes keeps the words and Sarvam Prism's probability. */
+export type Approval = { method: "button" } | { method: "voice"; words: string; probability: number };
+
 export interface Receipt {
   id: string;
   runId: string;
@@ -90,6 +93,7 @@ export interface Receipt {
   action: string;
   result: string;
   evidence: Evidence;
+  approval: Approval;
   approvedAt: string;
   completedAt: string;
   next: { taskId: string; title: string } | null;

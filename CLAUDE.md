@@ -2,6 +2,7 @@
 
 - Read `ARCHITECTURE.md` first. The model proposes, code decides, the user approves.
 - `EXECUTE` is reachable only from `APPROVAL`. Never add another path.
+- A spoken answer executes only on a confident yes with no hesitant word. Never loosen this without tests.
 - Every new tool needs a Zod schema, a check in `verify`, and tests for a refused and a tampered result.
 - Look up Sarvam contracts at docs.sarvam.ai before writing a call. Do not rely on memory. Always set `model`.
 - Keys stay on the server. Never print one, commit one, or use a `NEXT_PUBLIC_` variable for one.
