@@ -1,0 +1,368 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DEMO_INTENTION } from "@/lib/demo";
+import type { Action, Run, RunState } from "@/lib/domain";
+import { api, messageOf } from "@/lib/client";
+import { Butterfly } from "./butterfly";
+import { FirstMove } from "./first-move";
+import { ReceiptCard } from "./receipt-card";
+import { Timeline } from "./timeline";
+import { MAX_SECONDS, useRecorder } from "./use-recorder";
+
+const RUN_KEY = "papillon.run";
+
+/** The wings open as an intention gets closer to a finished action. */
+const WINGS: Record<RunState, number> = {
+  INPUT: 0.1,
+  UNDERSTAND: 0.25,
+  PLAN: 0.4,
+  APPROVAL: 0.55,
+  EXECUTE: 0.7,
+  VERIFY: 0.85,
+  REPORT: 1,
+  FAILED: 0.1,
+};
+
+type Pending = "transcribing" | "planning" | "acting" | null;
+
+export function Studio() {
+  const [live, setLive] = useState<boolean | null>(null);
+  const [run, setRun] = useState<Run | null>(null);
+  const [heard, setHeard] = useState("");
+  const [typed, setTyped] = useState("");
+  const [pending, setPending] = useState<Pending>(null);
+  const [error, setError] = useState("");
+  const [speaking, setSpeaking] = useState(false);
+  const voice = useRef(false);
+  const player = useRef<HTMLAudioElement | null>(null);
+  const top = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    api
+      .state()
+      .then((state) => current && setLive(state.live))
+      .catch((cause: unknown) => current && setError(messageOf(cause)));
+    const saved = sessionStorage.getItem(RUN_KEY);
+    if (saved) {
+      api
+        .get(saved)
+        .then((restored) => current && setRun(restored))
+        .catch(() => sessionStorage.removeItem(RUN_KEY));
+    }
+    return () => {
+      current = false;
+      player.current?.pause();
+    };
+  }, []);
+
+  const hush = useCallback(() => {
+    player.current?.pause();
+    player.current = null;
+    setSpeaking(false);
+  }, []);
+
+  const say = useCallback(
+    async (target: Run) => {
+      hush();
+      setSpeaking(true);
+      try {
+        const url = URL.createObjectURL(await api.speech(target.id));
+        const audio = new Audio(url);
+        player.current = audio;
+        const end = () => {
+          URL.revokeObjectURL(url);
+          if (player.current === audio) setSpeaking(false);
+        };
+        audio.onended = end;
+        audio.onerror = end;
+        await audio.play();
+      } catch (cause) {
+        setSpeaking(false);
+        // A browser that blocks autoplay is not an error. The button is still there.
+        if (!(cause instanceof DOMException)) setError(messageOf(cause));
+      }
+    },
+    [hush],
+  );
+
+  const work = useCallback(
+    async (kind: Exclude<Pending, null>, task: () => Promise<Run>) => {
+      setError("");
+      setPending(kind);
+      hush();
+      try {
+        const result = await task();
+        sessionStorage.setItem(RUN_KEY, result.id);
+        setRun(result);
+        top.current?.scrollIntoView({ block: "start" });
+        if (voice.current && result.mode === "live" && result.state !== "FAILED") void say(result);
+        return true;
+      } catch (cause) {
+        setError(messageOf(cause));
+        return false;
+      } finally {
+        setPending(null);
+      }
+    },
+    [hush, say],
+  );
+
+  const plan = useCallback(
+    async (intention: string) => {
+      setHeard(intention);
+      // Keep the words on screen if planning fails, so the user never has to repeat them.
+      if (!(await work("planning", () => api.start(intention)))) setTyped(intention);
+    },
+    [work],
+  );
+
+  const onAudio = useCallback(
+    async (audio: Blob) => {
+      setError("");
+      setPending("transcribing");
+      voice.current = true;
+      try {
+        await plan(await api.transcribe(audio));
+      } catch (cause) {
+        setError(messageOf(cause));
+        setPending(null);
+      }
+    },
+    [plan],
+  );
+
+  const recorder = useRecorder(onAudio, setError);
+
+  const startOver = () => {
+    hush();
+    sessionStorage.removeItem(RUN_KEY);
+    voice.current = false;
+    setRun(null);
+    setHeard("");
+    setTyped("");
+    setError("");
+  };
+
+  const alert = error && (
+    <p role="alert" className="rounded-2xl border border-alarm/50 bg-dusk px-5 py-3 text-alarm">
+      {error}
+    </p>
+  );
+
+  if (run || pending === "planning") {
+    const state: RunState = pending === "planning" ? "UNDERSTAND" : pending === "acting" ? "EXECUTE" : run!.state;
+    const task = run?.tasks.find((candidate) => candidate.id === run.currentTaskId);
+    const receipt = run?.receipts.at(-1);
+    const act = (job: () => Promise<Run>) => void work("acting", job);
+
+    return (
+      <main ref={top} className="mx-auto grid max-w-5xl gap-5 px-5 pb-24 lg:grid-cols-[17rem_1fr] lg:gap-14">
+        <aside className="lg:sticky lg:top-6 lg:self-start">
+          <div className="flex items-center gap-4 lg:block">
+            <Butterfly open={WINGS[state]} className="w-24 shrink-0 lg:mx-auto lg:w-56" />
+            <blockquote className="line-clamp-4 text-mist lg:mt-4 lg:line-clamp-none">
+              “{run?.intention ?? heard}”
+            </blockquote>
+          </div>
+          {run?.mode === "demo" && (
+            <p className="mt-3 text-sm text-pollen">
+              Guided demo with sample data. No Sarvam call was made. The actions are real.
+            </p>
+          )}
+          <details className="mt-3 lg:hidden">
+            <summary className="py-1 text-mist">Show progress</summary>
+            <div className="mt-4">
+              <Timeline state={state} events={run?.events ?? []} />
+            </div>
+          </details>
+          <div className="mt-8 hidden lg:block">
+            <Timeline state={state} events={run?.events ?? []} />
+          </div>
+        </aside>
+
+        <div className="space-y-5" aria-busy={pending !== null}>
+          {alert}
+          {pending === "planning" && (
+            <p role="status" className="py-16 text-center font-display text-2xl">
+              Finding the one thing to do first
+            </p>
+          )}
+          {run && pending !== "planning" && run.state === "APPROVAL" && task && (
+            <FirstMove
+              key={task.id}
+              run={run}
+              task={task}
+              busy={pending !== null}
+              onApprove={(action: Action) => act(() => api.approve(run.id, task.id, action))}
+              onSkip={() => act(() => api.skip(run.id, task.id))}
+            />
+          )}
+          {run?.state === "REPORT" && receipt && (
+            <>
+              <ReceiptCard key={receipt.id} receipt={receipt} />
+              <div className="flex flex-col gap-3 sm:flex-row">
+                {receipt.next && (
+                  <button
+                    type="button"
+                    className="button-approve"
+                    disabled={pending !== null}
+                    onClick={() => act(() => api.advance(run.id))}
+                  >
+                    Next: {receipt.next.title}
+                  </button>
+                )}
+                <button type="button" className="button-plain" onClick={startOver}>
+                  {receipt.next ? "Enough for now" : "Start something new"}
+                </button>
+              </div>
+            </>
+          )}
+          {run?.state === "FAILED" && (
+            <section className="panel">
+              <h2 className="text-2xl font-semibold">That did not work</h2>
+              <p className="mt-2 text-mist">{run.events.at(-1)?.detail}. No receipt was issued.</p>
+              <button
+                type="button"
+                className="button-approve mt-6"
+                disabled={pending !== null}
+                onClick={() => act(() => api.advance(run.id))}
+              >
+                Review it again
+              </button>
+            </section>
+          )}
+          {run && pending !== "planning" && run.state !== "REPORT" && (
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              <button type="button" className="py-2 text-mist underline underline-offset-4" onClick={startOver}>
+                Start over
+              </button>
+            </div>
+          )}
+          {run?.mode === "live" && pending === null && run.state !== "FAILED" && (
+            <button
+              type="button"
+              className="button-plain"
+              onClick={() => (speaking ? hush() : void say(run))}
+            >
+              {speaking ? "Stop the voice" : "Hear it"}
+            </button>
+          )}
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main ref={top}>
+      <section className="mx-auto flex max-w-3xl flex-col items-center px-5 pb-20 pt-2 text-center sm:pt-6">
+        <Butterfly
+          open={recorder.recording ? 0.9 : pending ? 0.15 : 0.8}
+          level={recorder.level}
+          className="w-56 sm:w-80"
+        />
+        <h1 className="mt-4 text-5xl font-bold leading-[1.02] tracking-tight sm:text-7xl">
+          Don’t just plan it. <span className="text-morpho">Do it.</span>
+        </h1>
+        <p className="mt-5 max-w-xl text-lg text-mist">
+          Say what is weighing on you. PAPILLON picks one action, prepares it, and finishes it once you approve.
+        </p>
+
+        <div className="mt-8 w-full max-w-xl space-y-5">
+          {alert}
+          {live && (
+            <>
+              <button
+                type="button"
+                className="button-approve min-h-16 w-full text-lg sm:w-auto sm:px-12"
+                disabled={pending !== null}
+                onClick={() => (recorder.recording ? recorder.stop() : void recorder.start())}
+              >
+                {recorder.recording
+                  ? `I’m done talking (${MAX_SECONDS - recorder.seconds} s left)`
+                  : pending === "transcribing"
+                    ? "Writing down what you said"
+                    : "Start talking"}
+              </button>
+              {recorder.recording ? (
+                <div>
+                  <button type="button" className="py-2 text-mist underline underline-offset-4" onClick={recorder.cancel}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <form
+                  className="flex flex-col gap-3 text-left"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    voice.current = false;
+                    void plan(typed.trim());
+                  }}
+                >
+                  <label htmlFor="typed" className="text-sm text-mist">
+                    Or type it, in English
+                  </label>
+                  <textarea
+                    id="typed"
+                    className="field"
+                    rows={3}
+                    maxLength={2000}
+                    placeholder={DEMO_INTENTION}
+                    value={typed}
+                    onChange={(event) => setTyped(event.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="button-plain self-start"
+                    disabled={pending !== null || typed.trim().length < 3}
+                  >
+                    Find my first move
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+          {live === false && (
+            <p className="text-pollen">Voice is not connected on this server yet. The guided demo works now.</p>
+          )}
+          {!recorder.recording && (
+            <button
+              type="button"
+              className={live === false ? "button-approve" : "py-2 text-mist underline underline-offset-4"}
+              disabled={pending !== null}
+              onClick={() => void work("acting", api.startDemo)}
+            >
+              Try the guided demo
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section aria-labelledby="difference" className="mx-auto max-w-5xl px-5 pb-24">
+        <h2 id="difference" className="max-w-2xl text-3xl font-semibold leading-tight sm:text-4xl">
+          An answer leaves the work with you. A receipt means it is done.
+        </h2>
+        <div className="mt-8 grid gap-5 md:grid-cols-2">
+          <div className="rounded-3xl border border-line p-6 text-mist sm:p-8">
+            <h3 className="text-lg font-semibold text-ink">What an assistant says</h3>
+            <p className="mt-3">
+              “Here are 15 tips to manage your time. First, make a list. Then block time for your interview…”
+            </p>
+          </div>
+          <div className="rounded-3xl border border-morpho/40 bg-dusk p-6 sm:p-8">
+            <h3 className="text-lg font-semibold text-morpho">What PAPILLON leaves behind</h3>
+            <p className="mt-3">
+              A calendar block, a finished reply or a saved task. You edit it, you approve it, then PAPILLON reads it
+              back to check that it matches.
+            </p>
+          </div>
+        </div>
+        <p className="mt-8 max-w-2xl text-mist">
+          It never sends a message or touches your accounts. Voice and planning run on Sarvam AI. Results are tied to
+          this browser, and you can erase them from the Finished page.
+        </p>
+      </section>
+    </main>
+  );
+}

@@ -1,0 +1,67 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  Voice[Voice, up to 28 s] --> STT[Saaras v4]
+  STT --> LLM[Sarvam 105B<br/>strict JSON schema]
+  Typed[Typed text] --> LLM
+  LLM -->|proposal| Rules[Validation and ranking<br/>plain code]
+  Rules --> Move[FIRST MOVE]
+  Move -->|user edits and approves| Gate[Permission check]
+  Gate --> Tool[Tool runs once]
+  Tool --> Verify[Read back and compare]
+  Verify --> Receipt[Action Receipt]
+  Receipt --> TTS[Bulbul v4 Flash]
+```
+
+## The model proposes, code decides
+
+Sarvam 105B estimates urgency, impact and effort and prepares the action. It cannot execute anything.
+
+1. `planner.ts` validates the proposal with Zod. An event with an impossible or past date becomes a plain task.
+2. `priority.ts` ranks tasks with a fixed formula, so the same estimates always give the same first move.
+3. `authorize` in `engine.ts` re-checks the values the user approved: same tool, valid fields, future date, no `[blanks]`.
+4. `executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
+5. A receipt exists only if every check passed. The spoken report is built from the receipt, not written by the model.
+
+## State machine
+
+`INPUT → UNDERSTAND → PLAN → APPROVAL → EXECUTE → VERIFY → REPORT`
+
+- `EXECUTE` can only be reached from `APPROVAL`. Tests assert this.
+- `REPORT → APPROVAL` offers the next task. Each task needs its own approval.
+- `EXECUTE` and `VERIFY` can end in `FAILED`, which can only offer the task again.
+- Saving a run is a compare-and-swap on a version number, so approving twice executes once.
+
+## Tools
+
+| Tool | Effect | Checks |
+| --- | --- | --- |
+| `create_event` | Builds an `.ics` file | Parses the file again; title, start and duration match |
+| `draft_reply` | Saves an edited reply. Never sends it | Stored text matches |
+| `create_task` | Adds a task to the list | Stored task matches |
+
+## Sarvam APIs
+
+Contracts read from docs.sarvam.ai on 24 December 2026.
+
+| Use | Model | Endpoint | Limits used |
+| --- | --- | --- | --- |
+| Speech to text | `saaras:v4` | `POST /speech-to-text` | 30 s per file, `en-IN` |
+| Planning | `sarvam-105b` | `POST /v2/chat/completions` | 4,096 output tokens, low reasoning |
+| Speech | `bulbul:v4-flash` | `POST /text-to-speech` | 2,500 characters, `en-IN` |
+
+Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeout, retries once at most, validates the response and maps errors to a message that is safe to show. `budget.ts` reserves the worst-case cost before each call and refuses calls above a daily or per-session cap.
+
+## Data and privacy
+
+- An unguessable `HttpOnly` cookie identifies a browser. There are no accounts. Every query is scoped to it.
+- SQLite is the store, behind the `Store` interface in `server/store.ts`.
+- Audio is sent to Sarvam and is not stored here. Text is stored until the user erases it.
+- The speech route accepts a run id, not text, so it cannot be used as a free text-to-speech proxy.
+
+## Known limits
+
+- SQLite needs a persistent disk. On serverless hosting such as Vercel, a hosted `Store` is required first.
+- The per-session cap can be reset by clearing cookies. The daily cap cannot.
+- English only. Hindi will be added after the main journey is tested with real voices.

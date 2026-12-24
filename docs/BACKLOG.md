@@ -1,0 +1,40 @@
+# Backlog
+
+New features stop on 28 December at 19:30 CET. The last day is for fixes, video and submission.
+
+## P0: must work
+
+- [x] Engine: plan, approval, execution, verification, receipt
+- [x] Three working tools
+- [x] Voice and text interface, FIRST MOVE, Action Receipt, finished actions, guided demo
+- [ ] Each Sarvam API tested with a real key
+- [ ] Full voice journey tested on a real iPhone and a real Mac
+- [ ] Hosted `Store` and public deployment
+
+## P1: makes it better
+
+- [ ] Run the benchmark, then tune the prompt and reasoning level from the results
+- [ ] Compare `sarvam-105b` latency with reasoning low and off
+- [ ] Approve by voice. Sarvam Prism returns yes/no with a probability, so an unclear answer can be refused
+- [ ] Five short tests with real people, reported with their consent
+
+## P2: only if P0 and P1 are solid
+
+- [ ] Hindi, once tested with a native speaker
+- [ ] Google Calendar and Gmail drafts through OAuth
+
+## Submission
+
+- [ ] Video, 60 to 90 seconds
+- [ ] English pitch
+- [ ] Sarvam product feedback form
+- [ ] Final form, once published on Discord
+
+## Risks
+
+| Risk | Response |
+| --- | --- |
+| Planning takes too long on stage | Measure first, then lower reasoning or try `sarvam-105b-conversations` |
+| Accents or noise break transcription | Words stay editable, typing always works |
+| Credits run out | Daily and per-session caps, guided demo as a fallback |
+| Judges see a to-do app | Lead the video with the receipt and the read-back check |

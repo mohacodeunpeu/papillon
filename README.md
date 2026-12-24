@@ -1,0 +1,57 @@
+# PAPILLON
+
+**From intention to execution. Don't just plan it. Do it.**
+
+Say what is weighing on you. PAPILLON picks one action, prepares it, and finishes it once you approve. You get a receipt that shows what was done and how it was checked.
+
+Built for the Stop Procrastinating track of the Sarvam Year-End Hackathon 2026.
+
+## How it works
+
+1. You talk for up to 28 seconds, or type.
+2. **FIRST MOVE**: you see one action, not fifteen. The others wait.
+3. You edit it and approve it. Nothing runs before that.
+4. PAPILLON executes it, then reads the result back and compares it with your approval.
+5. **Action Receipt**: your words, the action, the checks and the next move. Each receipt draws its own butterfly from the result's SHA-256.
+
+It can create a calendar file, write a reply or save a task. It never sends messages and never touches your accounts.
+
+## Sarvam products
+
+| Product | Role |
+| --- | --- |
+| Saaras v4 | Turns your voice into text |
+| Sarvam 105B | Breaks it into tasks and prepares each action |
+| Bulbul v4 Flash | Reads the move and the receipt aloud |
+
+## Run it
+
+Needs Node.js 22.13 or later and a [Sarvam API key](https://indus.sarvam.ai/key-management).
+
+```bash
+npm install
+cp .env.example .env.local   # then set SARVAM_API_KEY
+npm run check:sarvam         # calls each Sarvam API once
+npm run dev                  # http://localhost:3000
+```
+
+Without a key, the guided demo still works. It uses a fixed sample plan, is labelled as demo data and makes no Sarvam call.
+
+Microphone access needs `localhost` or HTTPS.
+
+## Check it
+
+```bash
+npm run typecheck && npm run lint && npm test && npm run build
+npm run benchmark            # 20 requests against the real API, writes BENCHMARKS.md
+```
+
+## More
+
+[Architecture](ARCHITECTURE.md) · [Build log](BUILD_LOG.md) · [Benchmarks](BENCHMARKS.md) · [Backlog](docs/BACKLOG.md) · [Sarvam feedback](docs/SARVAM_FEEDBACK.md) · [Hackathon rules](RULES.md) · [Submission](SUBMISSION.md)
+
+## Provenance
+
+All code was written for this hackathon after it opened, with Claude Code as the coding agent. No earlier project code was reused. Dependencies are listed in `package.json`. The fonts, Bricolage Grotesque and Instrument Sans, are under the SIL Open Font License. The butterfly is original SVG.
+
+MIT License.
