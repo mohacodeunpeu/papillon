@@ -78,7 +78,7 @@ describe("state machine", () => {
 describe("planning", () => {
   it("offers the interview block first in the demo", () => {
     const plan = buildPlan(proposalSchema.parse(demoProposal(NOW, PARIS)), NOW, PARIS);
-    expect(plan.downgraded).toBe(0);
+    expect(plan.downgraded).toEqual([]);
     expect(plan.tasks.map((task) => task.action.tool)).toEqual([
       "create_event",
       "write_document",
@@ -94,7 +94,7 @@ describe("planning", () => {
     first.action.start_local = "2020-01-01T10:00";
     first.deadline = "2020-01-01";
     const plan = buildPlan({ ...proposal, tasks: [first] }, NOW, PARIS);
-    expect(plan.downgraded).toBe(1);
+    expect(plan.downgraded).toEqual(["create_event: Pick a start time in the future."]);
     expect(plan.tasks[0]).toMatchObject({ deadline: null, action: { tool: "create_task" } });
   });
 

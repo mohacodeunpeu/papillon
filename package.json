@@ -15,7 +15,7 @@
     "test": "vitest run",
     "check:sarvam": "tsx --env-file-if-exists=.env.local scripts/check-sarvam.ts",
     "check:site": "tsx scripts/check-site.ts",
-    "benchmark": "tsx --env-file-if-exists=.env.local scripts/benchmark.ts"
+    "benchmark": "tsx scripts/benchmark.ts"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.2",

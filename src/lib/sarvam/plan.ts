@@ -71,11 +71,17 @@ async function ask<T>(
     { timeoutInSeconds: 45, maxRetries: 1 },
   );
   const envelope = responseSchema.safeParse(response);
-  return parseContent(envelope.success ? envelope.data.choices[0]?.message.content : null, format);
+  const choice = envelope.success ? envelope.data.choices[0] : undefined;
+  return parseContent(choice?.message.content, choice?.finish_reason, format);
 }
 
 const chunkSchema = z.object({
-  choices: z.array(z.object({ delta: z.object({ content: z.string().nullish() }).nullish() })),
+  choices: z.array(
+    z.object({
+      finish_reason: z.string().nullish(),
+      delta: z.object({ content: z.string().nullish() }).nullish(),
+    }),
+  ),
 });
 
 /** Same request, read token by token. `onText` receives everything written so far. */
@@ -89,6 +95,7 @@ async function askLive<T>(
   // The SDK's streaming call has no timeout or retry of its own.
   const abortSignal = AbortSignal.timeout(45_000);
   let content = "";
+  let finish: string | null | undefined;
   try {
     const chunks = await client.chat.completionsV2(
       { ...requestFor(messages, reasoning, format), stream: true },
@@ -96,7 +103,9 @@ async function askLive<T>(
     );
     for await (const chunk of chunks) {
       const parsed = chunkSchema.safeParse(chunk);
-      const piece = parsed.success ? parsed.data.choices[0]?.delta?.content : null;
+      const choice = parsed.success ? parsed.data.choices[0] : undefined;
+      finish = choice?.finish_reason ?? finish;
+      const piece = choice?.delta?.content;
       if (!piece) continue;
       content += piece;
       if (piece.includes('"')) onText(content);
@@ -105,23 +114,38 @@ async function askLive<T>(
     // A dropped or refused stream is worth one plain request. A bad key, an empty balance,
     // a rate limit or 45 lost seconds are not.
     if (abortSignal.aborted) throw new SarvamFailure("timeout");
-    const { code } = toFailure(error);
+    const { code, internal } = toFailure(error);
     if (code !== "unavailable" && code !== "bad_request") throw error;
+    console.warn(`[sarvam] ${format.name} stream failed: ${code} ${internal}`);
     return null;
   }
-  return parseContent(content, format);
+  return parseContent(content, finish, format);
 }
 
-function parseContent<T>(content: string | null | undefined, format: Format<T>): T | null {
+function parseContent<T>(
+  content: string | null | undefined,
+  finish: string | null | undefined,
+  format: Format<T>,
+): T | null {
+  // For the server log: why an answer was refused, by field name. Never what it says.
+  const refuse = (reason: string) => {
+    console.warn(
+      `[sarvam] ${format.name} refused: ${reason}, finish=${finish ?? "none"}, characters=${content?.length ?? 0}`,
+    );
+    return null;
+  };
   // Tolerates a code fence or a sentence around the object. The schema still decides.
   const json = content?.slice(content.indexOf("{"), content.lastIndexOf("}") + 1);
-  if (!json) return null;
+  if (!json) return refuse("no JSON");
+  let value: unknown;
   try {
-    const parsed = format.schema.safeParse(JSON.parse(json));
-    return parsed.success ? parsed.data : null;
+    value = JSON.parse(json);
   } catch {
-    return null;
+    return refuse("broken JSON");
   }
+  const parsed = format.schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  return refuse(parsed.error.issues.slice(0, 5).map(({ path, code }) => `${path.join(".")} ${code}`).join("; "));
 }
 
 export interface PlanProgress {

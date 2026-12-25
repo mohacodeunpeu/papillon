@@ -52,7 +52,7 @@ async function main() {
     () => propose(client, DEMO_INTENTION, now, ZONE, "en-IN", () => (updates += 1)),
     (proposal) => {
       const plan = buildPlan(proposal, now, ZONE);
-      return `${updates} live updates, ${plan.tasks.length} tasks, ${plan.downgraded} downgraded\n${JSON.stringify(plan.tasks, null, 2)}`;
+      return `${updates} live updates, ${plan.tasks.length} tasks, ${plan.downgraded.length} downgraded\n${JSON.stringify(plan.tasks, null, 2)}`;
     },
   );
   const action = proposal && buildPlan(proposal, now, ZONE).tasks[0]?.action;

@@ -81,6 +81,7 @@ export async function startRun(options: {
   const proposal = await options.propose(createdAt);
 
   const plan = buildPlan(proposal, clock(), options.timeZone);
+  if (plan.downgraded.length > 0) console.warn(`[plan] turned into a to-do: ${plan.downgraded.join("; ")}`);
   run = transition(
     { ...run, summary: plan.summary, tasks: plan.tasks },
     "PLAN",
