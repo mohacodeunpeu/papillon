@@ -109,7 +109,7 @@ Contracts read from docs.sarvam.ai on 24 December 2026.
 | Spoken answers | `sarvam-prism` | `POST /v2/systemone` | One choice question |
 | Speech | `bulbul:v4-flash` | `POST /text-to-speech` | 2,500 characters, `en-IN` |
 
-Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeout, retries once at most, validates the response and maps errors to a message that is safe to show. `budget.ts` reserves the worst-case cost before each call and refuses calls above a daily or per-session cap.
+Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeout, retries once at most, validates the response and maps errors to a message that is safe to show. `budget.ts` reserves the worst-case cost before each call and refuses calls above a daily or per-session cap. After a plan or a spoken change, it reads the token count from the answer and gives the rest back. A request that failed or did not say what it used counts as the worst case.
 
 ## Data and privacy
 

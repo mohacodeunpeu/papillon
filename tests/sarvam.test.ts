@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoProposal } from "@/lib/demo";
-import { reserve } from "@/lib/sarvam/budget";
+import { estimate, meter, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { planningInput, propose, readProgress, type PlanProgress } from "@/lib/sarvam/plan";
 import { plainText, readDocument } from "@/lib/sarvam/read-document";
@@ -148,6 +148,16 @@ describe("Sarvam 105B, read while it writes", () => {
     expect(json(calls[0])).toMatchObject({ stream: true, model: "sarvam-105b" });
     expect(seen).toContainEqual({ summary: proposal.summary, titles: [] });
     expect(seen.at(-1)).toEqual({ summary: proposal.summary, titles: proposal.tasks.map((task) => task.title) });
+  });
+
+  it("reads the real cost from the last chunk, which has no choices", async () => {
+    const usage = { prompt_tokens: 3000, completion_tokens: 600, total_tokens: 3600 };
+    const last = `data: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`;
+    const { client, calls } = network({ stream: sse(JSON.stringify(proposal)).replace("data: [DONE]\n\n", last) });
+    const costs: (number | null)[] = [];
+    await propose(client, "help", NOW, ZONE, () => undefined, (inr) => costs.push(inr));
+    expect(json(calls[0])).toMatchObject({ stream_options: { include_usage: true } });
+    expect(costs).toEqual([estimate.chat(3000, 600)]);
   });
 
   it("stops reading when the model writes nothing but blanks", async () => {
@@ -322,5 +332,37 @@ describe("budget", () => {
     await expect(reserve(store, "a", "tts", 1)).rejects.toMatchObject({ code: "budget" });
     await reserve(store, "b", "tts", 1.5);
     await expect(reserve(store, "c", "tts", 0.5)).rejects.toMatchObject({ code: "budget" });
+  });
+
+  describe("real cost of a plan", () => {
+    const proposal = demoProposal(NOW, ZONE);
+    const usage = { prompt_tokens: 3000, completion_tokens: 600, total_tokens: 3600 };
+    const answer = { ...chat(JSON.stringify(proposal)), usage };
+    /** Reserves two tries of 2 rupees each, then returns what the plan kept of them. */
+    const costOf = async (...replies: Parameters<typeof network>) => {
+      vi.stubEnv("SARVAM_SESSION_BUDGET_INR", "10");
+      const released = vi.fn(async () => undefined);
+      const store = Object.assign(new SqliteStore(":memory:"), { releaseSpend: released });
+      const spend = await meter(store, "a", "chat", 2, 2);
+      const { client, calls } = network(...replies);
+      await spend((onCost) => propose(client, "help", NOW, ZONE, undefined, onCost)).catch(() => undefined);
+      const back = released.mock.calls.map(([given]: unknown[]) => (given as { inr: number }).inr);
+      return { cost: 4 - (back[0] ?? 0), calls };
+    };
+
+    it("keeps only what the answer says it used", async () => {
+      expect((await costOf({ json: answer })).cost).toBeCloseTo(estimate.chat(3000, 600));
+    });
+
+    it("counts both tries", async () => {
+      const { cost, calls } = await costOf({ json: { ...chat("{}"), usage } }, { json: answer });
+      expect(calls).toHaveLength(2);
+      expect(cost).toBeCloseTo(2 * estimate.chat(3000, 600));
+    });
+
+    it("counts the worst case when a request failed or did not say", async () => {
+      expect((await costOf({ json: chat(JSON.stringify(proposal)) })).cost).toBe(2);
+      expect((await costOf({ status: 401, json: {} })).cost).toBe(2);
+    });
   });
 });

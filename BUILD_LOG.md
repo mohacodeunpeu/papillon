@@ -44,6 +44,7 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - Supabase database in Mumbai, connected to the public site
 - Sarvam key added on the server in the evening. The public site runs in real mode
 - Number check: a number or an address that the user never gave becomes a blank, and a blank blocks approval
+- The daily budget now counts what a plan really cost. Before, it kept the worst case, so a day of tests used up most of what visitors could use
 
 **Checked**
 

@@ -15,11 +15,25 @@ import {
   toRawAction,
   type Proposal,
 } from "../planner";
+import { estimate } from "./budget";
 import { SarvamFailure, toFailure } from "./errors";
 
 /** Starter-plan ceiling for sarvam-105b. Reasoning tokens count against it. */
 export const MAX_OUTPUT_TOKENS = 4096;
 export const MAX_REVISION_TOKENS = 2048;
+
+const usageSchema = z.object({ prompt_tokens: z.number(), completion_tokens: z.number() });
+
+/** Hears once per request what it cost, or null when the request failed or did not say. */
+export type OnCost = (inr: number | null) => void;
+
+function report(name: string, usage: unknown, onCost?: OnCost) {
+  const parsed = usageSchema.safeParse(usage);
+  if (!parsed.success) return onCost?.(null);
+  const { prompt_tokens, completion_tokens } = parsed.data;
+  console.info(`[sarvam] ${name}: ${prompt_tokens} tokens in, ${completion_tokens} out`);
+  onCost?.(estimate.chat(prompt_tokens, completion_tokens));
+}
 
 const responseSchema = z.object({
   choices: z
@@ -72,11 +86,20 @@ async function ask<T>(
   messages: SarvamAI.ChatCompletionRequestMessage[],
   reasoning: Reasoning,
   format: Format<T>,
+  onCost?: OnCost,
 ): Promise<Answer<T>> {
-  const response = await client.chat.completionsV2(
-    { ...requestFor(messages, reasoning, format), stream: false },
-    { timeoutInSeconds: 45, maxRetries: 1 },
-  );
+  let usage: unknown;
+  let response: unknown;
+  try {
+    const completion = await client.chat.completionsV2(
+      { ...requestFor(messages, reasoning, format), stream: false },
+      { timeoutInSeconds: 45, maxRetries: 1 },
+    );
+    response = completion;
+    usage = completion.usage;
+  } finally {
+    report(format.name, usage, onCost);
+  }
   const envelope = responseSchema.safeParse(response);
   const choice = envelope.success ? envelope.data.choices[0] : undefined;
   return parseContent(choice?.message.content, choice?.finish_reason, format);
@@ -100,17 +123,20 @@ async function askLive<T>(
   reasoning: Reasoning,
   format: Format<T>,
   onText: (text: string) => void,
+  onCost?: OnCost,
 ): Promise<Answer<T>> {
   // The SDK's streaming call has no timeout or retry of its own.
   const abortSignal = AbortSignal.timeout(45_000);
   let content = "";
   let finish: string | null | undefined;
+  let usage: unknown;
   try {
     const chunks = await client.chat.completionsV2(
-      { ...requestFor(messages, reasoning, format), stream: true },
+      { ...requestFor(messages, reasoning, format), stream: true, stream_options: { include_usage: true } },
       { abortSignal },
     );
     for await (const chunk of chunks) {
+      usage = chunk.usage ?? usage;
       const parsed = chunkSchema.safeParse(chunk);
       const choice = parsed.success ? parsed.data.choices[0] : undefined;
       finish = choice?.finish_reason ?? finish;
@@ -129,6 +155,8 @@ async function askLive<T>(
     if (code !== "unavailable" && code !== "bad_request") throw error;
     console.warn(`[sarvam] ${format.name} stream failed: ${code} ${internal}`);
     return { problem: "the connection dropped" };
+  } finally {
+    report(format.name, usage, onCost);
   }
   return parseContent(content, finish, format);
 }
@@ -200,6 +228,7 @@ export async function propose(
   now: Date,
   timeZone: string,
   onProgress?: (progress: PlanProgress) => void,
+  onCost?: OnCost,
 ): Promise<Proposal> {
   const messages: SarvamAI.ChatCompletionRequestMessage[] = [
     { role: "system", content: plannerPrompt(now, timeZone) },
@@ -219,8 +248,8 @@ export async function propose(
   try {
     // Reasoning can use up the token budget and leave no JSON, so the one retry runs without it.
     const first = onProgress
-      ? await askLive(client, messages, reasoning, format, (text) => onProgress(readProgress(text)))
-      : await ask(client, messages, reasoning, format);
+      ? await askLive(client, messages, reasoning, format, (text) => onProgress(readProgress(text)), onCost)
+      : await ask(client, messages, reasoning, format, onCost);
     const draft = first.value && review(first.value);
     if (draft?.problems.length === 0) return draft.plan;
 
@@ -230,7 +259,7 @@ export async function propose(
       role: "user",
       content: `That answer cannot be used yet. ${problem} Write the complete plan again, with every field filled in and every number copied exactly.`,
     });
-    const second = await ask(client, messages, "off", format).catch((error: unknown) => {
+    const second = await ask(client, messages, "off", format, onCost).catch((error: unknown) => {
       // A usable draft is still worth showing when the second request fails.
       if (!draft) throw error;
       return { value: undefined };
@@ -254,6 +283,7 @@ export async function revise(
   words: string,
   now: Date,
   timeZone: string,
+  onCost?: OnCost,
 ): Promise<Action> {
   const current = JSON.stringify(toRawAction(action));
   const format = {
@@ -269,7 +299,7 @@ export async function revise(
   try {
     // A small edit that the user is waiting for, so the first try runs without reasoning.
     const attempt = async (reasoning: Reasoning) => {
-      const { value } = await ask(client, messages, reasoning, format);
+      const { value } = await ask(client, messages, reasoning, format, onCost);
       const changed = value && applyChanges(action, value);
       const checked = changed && checkFacts(changed, `${current} ${words}`, now).action;
       const revised = checked && parseAction(checked, "", now, timeZone);
