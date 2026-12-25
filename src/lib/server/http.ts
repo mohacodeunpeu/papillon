@@ -17,7 +17,9 @@ function openStore(): Store {
   const url = databaseUrl(process.env);
   if (!url) {
     // Serverless disks are wiped between requests, so receipts would silently disappear.
-    if (process.env.VERCEL) throw new Error("DATABASE_URL is required on Vercel");
+    if (process.env.VERCEL) {
+      throw new EngineError("This site is not connected to its database yet. Add one in Vercel's Storage tab, then redeploy.", 503);
+    }
     return new SqliteStore(process.env.PAPILLON_DB_PATH || ".data/papillon.db");
   }
   // Supabase's transaction pooler does not support prepared statements.

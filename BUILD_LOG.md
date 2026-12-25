@@ -37,6 +37,8 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 
 - Hosting path for Vercel: Mumbai region, and database addresses as the Neon and Supabase add-ons write them
 - README with screens of the guided demo and steps to put the app online
+- First deployment on Vercel. The page opens; the app itself waits for its key and its database
+- `npm run check:site`, which walks a deployed site as a visitor would: photo, plan, spoken question, hesitant answer, spoken change, spoken yes, receipt, erase
 
 **Checked**
 
@@ -48,8 +50,8 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 
 - Two servers that started on an empty database both tried to create the tables, and 8 of the first 16 requests failed. After the fix, 16 of 16 succeed
 - The address that Supabase's Vercel add-on provides carries a `supa` marker that Postgres refuses
+- A site without a database answered "Something broke on our side". It now says what is missing
 
 **Not done**
 
-- No call to the real Sarvam API yet
-- No public deployment yet
+- No call to the real Sarvam API yet, so `check:site` has run against a stubbed network only

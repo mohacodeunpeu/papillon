@@ -1,0 +1,221 @@
+/**
+ * Walks through a deployed PAPILLON as a visitor would, with real Sarvam calls:
+ *   npm run check:site -- https://example.vercel.app
+ * Photo, live plan, question read aloud, answers, receipt, erase. Costs about one rupee.
+ * Against an https address it also writes docs/LIVE_CHECK.md.
+ */
+import { readFile, writeFile } from "node:fs/promises";
+import type { PlanLine } from "@/app/api/runs/route";
+import type { AppState } from "@/lib/client";
+import { fillBlank, findBlanks, type Action, type Run } from "@/lib/domain";
+import { spokenText, type AnswerResult } from "@/lib/server/engine";
+
+const REQUEST = "Help me deal with this document.";
+
+const site = process.argv[2] ? new URL(process.argv[2]) : null;
+if (!site) throw new Error("Usage: npm run check:site -- https://your-site");
+
+interface Line {
+  step: string;
+  product: string;
+  passed: boolean;
+  ms: number;
+  detail: string;
+}
+const lines: Line[] = [];
+let cookie = "";
+
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const response = await fetch(new URL(path, site!), {
+    ...init,
+    headers: { ...init.headers, ...(cookie && { cookie }) },
+    signal: AbortSignal.timeout(120_000),
+  });
+  cookie ||= response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+  if (!response.ok) throw new Error(`HTTP ${response.status} ${(await response.text()).slice(0, 200)}`);
+  return response;
+}
+
+const post = (body: unknown = {}): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+const upload = (name: string, file: File): RequestInit => {
+  const form = new FormData();
+  form.append(name, file);
+  return { method: "POST", body: form };
+};
+
+function expect(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message);
+}
+
+/** Runs one step. The walk stops when a step fails that later ones depend on. */
+async function step<T>(name: string, product: string, work: () => Promise<{ value: T; detail: string }>): Promise<T> {
+  const start = performance.now();
+  const log = (passed: boolean, detail: string) => {
+    const line = { step: name, product, passed, ms: Math.round(performance.now() - start), detail };
+    lines.push(line);
+    console.log(`${passed ? "PASS" : "FAIL"} ${name} (${line.ms} ms): ${detail}`);
+  };
+  try {
+    const { value, detail } = await work();
+    log(true, detail);
+    return value;
+  } catch (error) {
+    log(false, error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+}
+
+const words = (text: string): string[] => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/** Share of the spoken words that came back, in any order. */
+function recall(spoken: string, heard: string): number {
+  const left = words(heard);
+  const found = words(spoken).filter((word) => {
+    const index = left.indexOf(word);
+    if (index >= 0) left.splice(index, 1);
+    return index >= 0;
+  });
+  return Math.round((100 * found.length) / words(spoken).length);
+}
+
+const changeFor = (action: Action) =>
+  action.tool === "create_event" ? "Make it 6 pm" : action.tool === "draft_reply" ? "Make the subject shorter" : "Make the title shorter";
+
+async function walk() {
+  await step("Site is live", "none", async () => {
+    const state = (await (await call("/api/state")).json()) as AppState;
+    expect(state.live, "the server has no Sarvam key");
+    return { value: null, detail: "database and key are set up" };
+  });
+
+  const text = await step("Read the sample bill", "Document AI", async () => {
+    const bill = new File([await readFile("public/sample-bill.jpg")], "bill.jpg", { type: "image/jpeg" });
+    const { text } = (await (await call("/api/documents", upload("file", bill))).json()) as { text: string };
+    const missing = ["Northlight", "84.20", "NL-84213"].filter((fact) => !text.includes(fact));
+    if (missing.length > 0) throw new Error(`not read: ${missing.join(", ")}. Text: ${text}`);
+    return { value: text, detail: `${text.length} characters, with the sender, amount and reference` };
+  });
+
+  const run = await step("Plan, shown while it is written", "Sarvam 105B", async () => {
+    const start = performance.now();
+    const response = await call(
+      "/api/runs",
+      post({ mode: "live", intention: REQUEST, document: { name: "sample bill", text }, timeZone: "Europe/Paris" }),
+    );
+    let updates = 0;
+    let first = 0;
+    let buffer = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const complete = buffer.split("\n");
+      buffer = complete.pop() ?? "";
+      for (const line of complete.map((raw) => JSON.parse(raw) as PlanLine)) {
+        if (line.type === "error") throw new Error(line.error);
+        if (line.type === "run") {
+          const task = line.run.tasks.find((candidate) => candidate.id === line.run.currentTaskId)!;
+          console.log(JSON.stringify(line.run.tasks, null, 2));
+          return {
+            value: line.run,
+            detail: `${line.run.tasks.length} tasks, ${updates} live updates, first after ${first} ms. First move: ${task.title} (${task.action.tool})`,
+          };
+        }
+        first ||= Math.round(performance.now() - start);
+        updates += 1;
+      }
+    }
+    throw new Error("the stream ended without a plan");
+  });
+
+  const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId)!;
+  // Stands in for the user, who fills in what only they know.
+  const action = findBlanks(task.action).reduce((filled, blank) => fillBlank(filled, blank, "Sam Rivers"), task.action);
+  const reply = async (words: string) =>
+    (await (await call(`/api/runs/${run.id}/reply`, post({ taskId: task.id, action, words }))).json()) as AnswerResult;
+
+  const question = await step("Ask the question aloud", "Bulbul v4 Flash", async () => {
+    const audio = await (await call(`/api/runs/${run.id}/speech`, post())).arrayBuffer();
+    expect(audio.byteLength > 1000, `only ${audio.byteLength} bytes`);
+    return { value: audio, detail: `${audio.byteLength} bytes of MP3` };
+  });
+
+  await step("Hear it again", "Saaras v4", async () => {
+    const speech = new File([question], "speech.mp3", { type: "audio/mpeg" });
+    const { transcript } = (await (await call("/api/transcribe", upload("audio", speech))).json()) as { transcript: string };
+    const share = recall(spokenText(run) ?? "", transcript);
+    expect(share >= 70, `only ${share}% of the words: ${transcript}`);
+    return { value: null, detail: `${share}% of the words came back. Synthetic voice, not a real speaker` };
+  }).catch(() => undefined);
+
+  await step(`Answer "Hmm, maybe later"`, "Sarvam Prism", async () => {
+    const result = await reply("Hmm, maybe later");
+    expect(result.kind !== "approved", "a doubtful answer was executed");
+    return { value: null, detail: `nothing executed (${result.kind})` };
+  }).catch(() => undefined);
+
+  const pending = async () => ((await (await call(`/api/runs/${run.id}`)).json()) as { run: Run }).run;
+  if ((await pending()).currentTaskId !== task.id) throw new Error("the doubtful answer moved the run on");
+
+  await step(`Answer "${changeFor(action)}"`, "Sarvam Prism, Sarvam 105B", async () => {
+    const result = await reply(changeFor(action));
+    expect(result.kind === "changed", `understood as ${result.kind}`);
+    expect((await pending()).state === "APPROVAL", "the change was executed without a new approval");
+    return { value: null, detail: `offered back for approval: ${JSON.stringify(result.action).slice(0, 160)}` };
+  }).catch(() => undefined);
+
+  const done = await step(`Answer "Yes, do it"`, "Sarvam Prism", async () => {
+    const result = await reply("Yes, do it");
+    expect(result.kind === "approved", `understood as ${result.kind}`);
+    const { approval, evidence } = result.run.receipts.at(-1) ?? {};
+    // A focus sprint starts here and only earns its receipt when the user has finished it.
+    if (action.tool === "focus_sprint") return { value: result.run, detail: "sprint started" };
+    expect(evidence && evidence.checks.every((check) => check.passed), "the result was not verified");
+    const sure = approval?.method === "voice" ? `${Math.round(approval.probability * 100)}% sure, ` : "";
+    return { value: result.run, detail: `${sure}executed, ${evidence.checks.length} checks passed` };
+  });
+
+  await step("Read the receipt aloud", "Bulbul v4 Flash", async () => {
+    const audio = await (await call(`/api/runs/${done.id}/speech`, post())).arrayBuffer();
+    expect(audio.byteLength > 1000, `only ${audio.byteLength} bytes`);
+    return { value: null, detail: `${audio.byteLength} bytes of MP3` };
+  });
+}
+
+async function main() {
+  await walk().catch(() => undefined);
+  await step("Erase everything", "none", async () => {
+    await call("/api/state", { method: "DELETE" });
+    const state = (await (await call("/api/state")).json()) as AppState;
+    expect(state.receipts.length + state.held.length === 0, "something was left behind");
+    return { value: null, detail: "nothing left for this visitor" };
+  }).catch(() => undefined);
+
+  const passed = lines.filter((line) => line.passed).length;
+  console.log(`${passed} of ${lines.length} steps passed.`);
+  if (site!.protocol === "https:") {
+    const cell = (value: string) => value.replaceAll("|", "\\|").replaceAll("\n", " ");
+    await writeFile(
+      "docs/LIVE_CHECK.md",
+      `# Live check
+
+${passed} of ${lines.length} steps passed on ${new Date().toISOString()} at ${site!.origin}.
+This file is generated by \`npm run check:site\`. Do not edit the numbers by hand.
+
+One visit to the public site, with real Sarvam calls and the invented sample bill. Times include the network.
+
+| Step | Sarvam product | Result | Time | Detail |
+| --- | --- | --- | --- | --- |
+${lines.map((line) => `| ${cell(line.step)} | ${line.product} | ${line.passed ? "passed" : "failed"} | ${line.ms} ms | ${cell(line.detail)} |`).join("\n")}
+`,
+    );
+    console.log("docs/LIVE_CHECK.md written.");
+  }
+  process.exitCode = passed === lines.length ? 0 : 1;
+}
+
+void main();
