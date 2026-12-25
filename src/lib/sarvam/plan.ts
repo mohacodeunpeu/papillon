@@ -2,7 +2,7 @@ import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
 import {
-  actionJsonSchema,
+  ACTION_JSON_SCHEMAS,
   parseAction,
   plannerPrompt,
   proposalJsonSchema,
@@ -35,6 +35,9 @@ function configuredReasoning(): Reasoning {
   return value === "medium" || value === "high" || value === "off" ? value : "low";
 }
 
+/** What the model wrote, or why it cannot be used. The problem names fields, never their content. */
+type Answer<T> = { value: T; problem?: undefined } | { value?: undefined; problem: string };
+
 interface Format<T> {
   name: string;
   jsonSchema: Record<string, unknown>;
@@ -64,7 +67,7 @@ async function ask<T>(
   messages: SarvamAI.ChatCompletionRequestMessage[],
   reasoning: Reasoning,
   format: Format<T>,
-): Promise<T | null> {
+): Promise<Answer<T>> {
   const response = await client.chat.completionsV2(
     { ...requestFor(messages, reasoning, format), stream: false },
     { timeoutInSeconds: 45, maxRetries: 1 },
@@ -83,6 +86,8 @@ const chunkSchema = z.object({
   ),
 });
 
+const RUNAWAY = /\s{80}$/;
+
 /** Same request, read token by token. `onText` receives everything written so far. */
 async function askLive<T>(
   client: SarvamAIClient,
@@ -90,7 +95,7 @@ async function askLive<T>(
   reasoning: Reasoning,
   format: Format<T>,
   onText: (text: string) => void,
-): Promise<T | null> {
+): Promise<Answer<T>> {
   // The SDK's streaming call has no timeout or retry of its own.
   const abortSignal = AbortSignal.timeout(45_000);
   let content = "";
@@ -107,6 +112,8 @@ async function askLive<T>(
       const piece = choice?.delta?.content;
       if (!piece) continue;
       content += piece;
+      // Seen in real runs: the model writes blanks until it runs out of tokens, about 12 seconds later.
+      if (RUNAWAY.test(content)) break;
       if (piece.includes('"')) onText(content);
     }
   } catch (error) {
@@ -116,7 +123,7 @@ async function askLive<T>(
     const { code, internal } = toFailure(error);
     if (code !== "unavailable" && code !== "bad_request") throw error;
     console.warn(`[sarvam] ${format.name} stream failed: ${code} ${internal}`);
-    return null;
+    return { problem: "the connection dropped" };
   }
   return parseContent(content, finish, format);
 }
@@ -125,13 +132,13 @@ function parseContent<T>(
   content: string | null | undefined,
   finish: string | null | undefined,
   format: Format<T>,
-): T | null {
-  // For the server log: why an answer was refused, by field name. Never what it says.
-  const refuse = (reason: string) => {
+): Answer<T> {
+  const refuse = (problem: string) => {
+    const blanks = content?.match(/\s/g)?.length ?? 0;
     console.warn(
-      `[sarvam] ${format.name} refused: ${reason}, finish=${finish ?? "none"}, characters=${content?.length ?? 0}`,
+      `[sarvam] ${format.name} refused: ${problem}, finish=${finish ?? "none"}, characters=${content?.length ?? 0}, blanks=${blanks}`,
     );
-    return null;
+    return { problem };
   };
   // Tolerates a code fence or a sentence around the object. The schema still decides.
   const json = content?.slice(content.indexOf("{"), content.lastIndexOf("}") + 1);
@@ -143,7 +150,7 @@ function parseContent<T>(
     return refuse("broken JSON");
   }
   const parsed = format.schema.safeParse(value);
-  if (parsed.success) return parsed.data;
+  if (parsed.success) return { value: parsed.data };
   return refuse(parsed.error.issues.slice(0, 5).map(({ path, code }) => `${path.join(".")} ${code}`).join("; "));
 }
 
@@ -197,9 +204,12 @@ export async function propose(
     const first = onProgress
       ? askLive(client, messages, reasoning, format, (text) => onProgress(readProgress(text)))
       : ask(client, messages, reasoning, format);
-    const proposal = (await first) ?? (await ask(client, messages, "off", format));
-    if (!proposal) throw new SarvamFailure("bad_response", "plan failed validation twice");
-    return proposal;
+    const { value, problem } = await first;
+    if (value) return value;
+    const again = `Your last answer could not be used (${problem}). Write the complete plan again, with every field filled in.`;
+    const second = await ask(client, [...messages, { role: "user", content: again }], "off", format);
+    if (!second.value) throw new SarvamFailure("bad_response", "plan failed validation twice");
+    return second.value;
   } catch (error) {
     throw toFailure(error);
   }
@@ -222,9 +232,9 @@ export async function revise(
   ];
   try {
     // A small edit that the user is waiting for, so reasoning stays off.
-    const raw = await ask(client, messages, "off", {
+    const { value: raw } = await ask(client, messages, "off", {
       name: "papillon_action",
-      jsonSchema: actionJsonSchema,
+      jsonSchema: ACTION_JSON_SCHEMAS[action.tool],
       schema: rawActionSchema,
     });
     const revised = raw && raw.tool === action.tool ? parseAction(raw, "", now, timeZone) : null;
