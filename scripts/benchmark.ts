@@ -1,17 +1,18 @@
 /**
- * Sends 20 synthetic requests through Sarvam 105B and the real engine, then writes BENCHMARKS.md.
- * Execution uses an in-memory database. Needs SARVAM_API_KEY.
+ * Sends 20 synthetic requests to a deployed PAPILLON, approves each first move, then writes BENCHMARKS.md:
+ *   npm run benchmark -- https://example.vercel.app
+ * Everything runs as it does for a visitor: Sarvam 105B, the engine and the database. Costs a few rupees.
+ * A Vercel share link works too, for a deployment that is not public. The data is erased at the end.
  */
 import { writeFileSync } from "node:fs";
-import { findBlanks, type Action } from "@/lib/domain";
-import { createClient } from "@/lib/sarvam/client";
-import { SarvamFailure } from "@/lib/sarvam/errors";
-import { propose } from "@/lib/sarvam/plan";
-import { approve, startRun } from "@/lib/engine/engine";
-import { SqliteStore } from "@/lib/server/sqlite-store";
+import { fillBlank, findBlanks, type Run } from "@/lib/domain";
+import { post, Visitor } from "./visitor";
 
 const ZONE = "Europe/Paris";
 const CONCURRENCY = 3;
+
+if (!process.argv[2]) throw new Error("Usage: npm run benchmark -- https://your-site");
+const visitor = new Visitor(new URL(process.argv[2]));
 
 const REQUESTS = [
   "I'm overwhelmed. I have an interview next week, three important emails to answer, and a project to finish.",
@@ -38,6 +39,7 @@ const REQUESTS = [
 
 interface Result {
   request: string;
+  planned: boolean;
   planMs: number;
   tool: string;
   move: string;
@@ -48,47 +50,32 @@ interface Result {
   started: boolean;
 }
 
-/** Stands in for the user, who has to fill blanks before approving. */
-function fillBlanks(action: Action): Action {
-  let text = JSON.stringify(action);
-  for (const blank of findBlanks(action)) text = text.replaceAll(blank, "test value");
-  return JSON.parse(text) as Action;
-}
-
 async function measure(request: string): Promise<Result> {
-  const store = new SqliteStore(":memory:");
-  const base = { store, sessionId: "benchmark" };
+  const result: Result = { request, planned: false, planMs: 0, tool: "-", move: "-", blanks: 0, outcome: "", verified: false, started: false };
   const start = performance.now();
   try {
-    const run = await startRun({
-      ...base,
-      mode: "live",
-      reading: "Reading it with Sarvam 105B",
-      intention: request,
-      timeZone: ZONE,
-      propose: (now) => propose(createClient(), request, now, ZONE),
+    const run = await visitor.plan({ intention: request, timeZone: ZONE }).finally(() => {
+      result.planMs = Math.round(performance.now() - start);
     });
-    const planMs = Math.round(performance.now() - start);
     const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId)!;
-    const done = await approve({ ...base, runId: run.id, taskId: task.id, action: fillBlanks(task.action) });
-    return {
-      request,
-      planMs,
-      tool: task.action.tool,
-      move: task.title,
-      blanks: findBlanks(task.action).length,
-      outcome: done.state,
-      verified: done.state === "REPORT",
-      started: done.focus != null,
-    };
+    Object.assign(result, { planned: true, tool: task.action.tool, move: task.title, blanks: findBlanks(task.action).length });
+    // Stands in for the user, who fills in what only they know before approving.
+    const action = findBlanks(task.action).reduce((filled, blank) => fillBlank(filled, blank, "test value"), task.action);
+    const { run: done } = await visitor.json<{ run: Run }>(`/api/runs/${run.id}/approve`, post({ taskId: task.id, action }));
+    const evidence = done.receipts.at(-1)?.evidence;
+    result.verified = evidence != null && evidence.checks.every((check) => check.passed);
+    result.started = done.focus != null;
+    result.outcome = result.started ? "started" : result.verified ? "verified" : done.state;
   } catch (error) {
-    const outcome = error instanceof SarvamFailure ? error.code : error instanceof Error ? error.message : "unknown";
-    return { request, planMs: Math.round(performance.now() - start), tool: "-", move: "-", blanks: 0, outcome, verified: false, started: false };
+    result.outcome = error instanceof Error ? error.message : "unknown";
   }
+  return result;
 }
 
 async function main() {
-  createClient(); // Fails early without a key.
+  await visitor.enter();
+  const { live } = await visitor.json<{ live: boolean }>("/api/state");
+  if (!live) throw new Error("The site has no Sarvam key.");
   const results: Result[] = [];
   const queue = REQUESTS.map((request, index) => ({ request, index }));
   await Promise.all(
@@ -100,7 +87,10 @@ async function main() {
     }),
   );
 
-  const latencies = results.map((result) => result.planMs).sort((a, b) => a - b);
+  await visitor.call("/api/state", { method: "DELETE" });
+
+  const planned = results.filter((result) => result.planned);
+  const latencies = planned.map((result) => result.planMs).sort((a, b) => a - b);
   const percentile = (share: number) => latencies[Math.ceil(share * latencies.length) - 1];
   const verified = results.filter((result) => result.verified).length;
   const cell = (value: string) => value.replaceAll("|", "\\|").replaceAll("\n", " ");
@@ -108,16 +98,18 @@ async function main() {
     "BENCHMARKS.md",
     `# Benchmarks
 
-Measured on ${new Date().toISOString()} by \`npm run benchmark\`, with ${CONCURRENCY} requests in parallel.
+Measured on ${new Date().toISOString()} at ${visitor.site.origin} by \`npm run benchmark\`, with ${CONCURRENCY} requests in parallel.
 This file is generated. Do not edit the numbers by hand.
 
+- Requests that became a plan: ${planned.length} of ${results.length}
 - First moves executed and verified: ${verified} of ${results.length}
 - First moves that were focus sprints, started but not finished: ${results.filter((result) => result.started).length}
-- Time to a proposal, median: ${percentile(0.5)} ms
+- Time to a proposal when there was one, median: ${percentile(0.5)} ms
 - Time to a proposal, 95th percentile: ${percentile(0.95)} ms
 
-The requests are synthetic. Blanks were filled with "test value" in place of a user. The figures cover
-Sarvam 105B and the engine. They do not cover speech, and they do not judge whether the move was a good choice.
+The requests are synthetic. Blanks were filled with "test value" in place of a user, and each first move was
+approved without reading it. The times include the network and the database. The figures do not cover speech,
+and they do not judge whether the move was a good choice.
 
 | # | Request | First move | Tool | Blanks | Proposal | Outcome |
 | --- | --- | --- | --- | --- | --- | --- |

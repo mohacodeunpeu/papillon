@@ -139,13 +139,9 @@ export function checkAction(action: Action, now: Date, timeZone: string): string
   return null;
 }
 
-/** Returns null when the model's action breaks a rule. */
-export function parseAction(
-  action: RawAction,
-  fallbackTitle: string,
-  now: Date,
-  timeZone: string,
-): Action | null {
+type ReadAction = { action: Action; problem?: undefined } | { action: null; problem: string };
+
+function readAction(action: RawAction, fallbackTitle: string, now: Date, timeZone: string): ReadAction {
   const candidate =
     action.tool === "create_event"
       ? {
@@ -169,8 +165,13 @@ export function parseAction(
             : { tool: action.tool, title: action.title || fallbackTitle, notes: action.notes };
 
   const parsed = actionSchema.safeParse(candidate);
-  return parsed.success && checkAction(parsed.data, now, timeZone) === null ? parsed.data : null;
+  const problem = parsed.success ? checkAction(parsed.data, now, timeZone) : parsed.error.issues[0]?.message;
+  if (parsed.success && !problem) return { action: parsed.data };
+  return { action: null, problem: `${action.tool}: ${problem}` };
 }
+
+/** Returns null when the model's action breaks a rule. */
+export const parseAction = (...raw: Parameters<typeof readAction>): Action | null => readAction(...raw).action;
 
 export function toRawAction(action: Action): RawAction {
   const empty = { title: "", to: "", subject: "", body: "", start_local: "", duration_minutes: 0, notes: "" };
@@ -189,29 +190,30 @@ function toAction(
   raw: Proposal["tasks"][number],
   now: Date,
   timeZone: string,
-): { action: Action; downgraded: boolean } {
-  const action = parseAction(raw.action, raw.title, now, timeZone);
-  if (action) return { action, downgraded: false };
+): { action: Action; problem?: string } {
+  const read = readAction(raw.action, raw.title, now, timeZone);
+  if (read.action) return read;
   // An unusable proposal becomes a plain to-do rather than being repaired by guesswork.
   return {
     action: { tool: "create_task", title: raw.title, notes: raw.action.notes.trim().slice(0, 2000) },
-    downgraded: true,
+    problem: read.problem,
   };
 }
 
 export interface BuiltPlan {
   summary: string;
   tasks: Task[];
-  downgraded: number;
+  /** Why an action became a plain to-do, one entry each. Names the rule, never the content. */
+  downgraded: string[];
 }
 
 export function buildPlan(proposal: Proposal, now: Date, timeZone: string): BuiltPlan {
   const today = toLocal(now, timeZone).slice(0, 10);
-  let downgraded = 0;
+  const downgraded: string[] = [];
 
   const tasks = proposal.tasks.map((raw): Task => {
     const built = toAction(raw, now, timeZone);
-    if (built.downgraded) downgraded += 1;
+    if (built.problem) downgraded.push(built.problem);
     const validDate = DATE.test(raw.deadline) && !Number.isNaN(Date.parse(raw.deadline));
     const deadline = validDate && daysBetween(today, raw.deadline) >= 0 ? raw.deadline : null;
     return {
