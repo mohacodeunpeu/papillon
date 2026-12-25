@@ -1,11 +1,14 @@
 /**
  * Sends 20 synthetic requests to a deployed PAPILLON, approves each first move, then writes BENCHMARKS.md:
  *   npm run benchmark -- https://example.vercel.app
+ * With a language, it plans that language's three examples three times each and only prints the result:
+ *   npm run benchmark -- https://example.vercel.app hi-IN
  * Everything runs as it does for a visitor: Sarvam 105B, the engine and the database. Costs a few rupees.
  * A Vercel share link works too, for a deployment that is not public. The data is erased at the end.
  */
 import { writeFileSync } from "node:fs";
 import { fillBlank, findBlanks, type Run } from "@/lib/domain";
+import { isWrittenIn, LANGUAGE_CODES, LANGUAGES } from "@/lib/languages";
 import { post, Visitor } from "./visitor";
 
 const ZONE = "Europe/Paris";
@@ -13,8 +16,10 @@ const CONCURRENCY = 3;
 
 if (!process.argv[2]) throw new Error("Usage: npm run benchmark -- https://your-site");
 const visitor = new Visitor(new URL(process.argv[2]));
+const language = LANGUAGE_CODES.find((code) => code === (process.argv[3] ?? "en-IN"));
+if (!language) throw new Error(`Languages: ${LANGUAGE_CODES.join(", ")}`);
 
-const REQUESTS = [
+const ENGLISH_REQUESTS = [
   "I'm overwhelmed. I have an interview next week, three important emails to answer, and a project to finish.",
   "I have a chemistry exam on Monday and I haven't opened the book.",
   "I need to tell my client the delivery will be two days late.",
@@ -37,6 +42,9 @@ const REQUESTS = [
   "Block an hour tomorrow at 3 pm so I can finish the budget.",
 ];
 
+const examples = LANGUAGES[language].examples.map(([, words]) => words);
+const REQUESTS = language === "en-IN" ? ENGLISH_REQUESTS : [...examples, ...examples, ...examples];
+
 interface Result {
   request: string;
   planned: boolean;
@@ -54,10 +62,13 @@ async function measure(request: string): Promise<Result> {
   const result: Result = { request, planned: false, planMs: 0, tool: "-", move: "-", blanks: 0, outcome: "", verified: false, started: false };
   const start = performance.now();
   try {
-    const run = await visitor.plan({ intention: request, timeZone: ZONE }).finally(() => {
+    const run = await visitor.plan({ intention: request, timeZone: ZONE, language }).finally(() => {
       result.planMs = Math.round(performance.now() - start);
     });
     const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId)!;
+    if (run.tasks.some(({ title, reason }) => !isWrittenIn(language!, `${title} ${reason}`))) {
+      throw new Error(`not written in ${LANGUAGES[language!].name}: ${JSON.stringify(run.tasks.map(({ title, reason }) => [title, reason]))}`);
+    }
     Object.assign(result, { planned: true, tool: task.action.tool, move: task.title, blanks: findBlanks(task.action).length });
     // Stands in for the user, who fills in what only they know before approving.
     const action = findBlanks(task.action).reduce((filled, blank) => fillBlank(filled, blank, "test value"), task.action);
@@ -82,7 +93,8 @@ async function main() {
     Array.from({ length: CONCURRENCY }, async () => {
       for (let item = queue.shift(); item; item = queue.shift()) {
         results[item.index] = await measure(item.request);
-        console.log(`${item.index + 1}. ${results[item.index]!.outcome} ${results[item.index]!.planMs} ms`);
+        const { outcome, planMs, move } = results[item.index]!;
+        console.log(`${item.index + 1}. ${outcome} ${planMs} ms: ${move}`);
       }
     }),
   );
@@ -90,6 +102,10 @@ async function main() {
   await visitor.call("/api/state", { method: "DELETE" });
 
   const planned = results.filter((result) => result.planned);
+  if (language !== "en-IN") {
+    console.log(`${planned.length} of ${results.length} plans written in ${LANGUAGES[language!].name}.`);
+    return;
+  }
   const latencies = planned.map((result) => result.planMs).sort((a, b) => a - b);
   const percentile = (share: number) => latencies[Math.ceil(share * latencies.length) - 1];
   const verified = results.filter((result) => result.verified).length;
