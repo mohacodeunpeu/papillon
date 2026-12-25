@@ -19,15 +19,18 @@ export const rawActionSchema = z.object({
 });
 export type RawAction = z.infer<typeof rawActionSchema>;
 
+/** A line for the user needs words. A real run once came back with "..." as its title. */
+const words = (max: number) => z.string().trim().regex(/\p{L}/u, "Write it in words").max(max);
+
 /** What the model returns. */
 export const proposalSchema = z.object({
-  summary: z.string().trim().min(1).max(400),
+  summary: words(400),
   tasks: z
     .array(
       z.object({
-        title: z.string().trim().min(1).max(160),
+        title: words(160),
         intent: z.string().trim().max(300),
-        reason: z.string().trim().min(1).max(300),
+        reason: words(300),
         urgency: z.number().int().min(1).max(5),
         impact: z.number().int().min(1).max(5),
         effort_minutes: z.number().int().min(1).max(10_000),
@@ -220,6 +223,7 @@ Rules:
 - Write amounts exactly as given, and add no currency that is not there.
 - If the user mentions several items without details, such as "three emails", make one task for them.
 - There is always at least one task. If the user only says how they feel, make it a focus_sprint of 5 minutes: write down everything that is on their mind.
+- title says what gets done, in words the user would use, such as "Write to the agency". It never names a tool, a task or a draft.
 - Fill in every field of every task, and every field of its action.
 - effort_minutes is the time the prepared action itself needs from the user, not the whole project.
 - urgency and impact are integers from 1 (low) to 5 (high).
@@ -338,7 +342,7 @@ export function buildPlan(proposal: Proposal, now: Date, timeZone: string): Buil
           impact: raw.impact,
           effortMinutes: raw.effort_minutes,
           deadline,
-          hasBlanks: findBlanks(built.action).length > 0,
+          waitsForUser: built.action.tool === "create_task" || findBlanks(built.action).length > 0,
         },
         today,
       ),

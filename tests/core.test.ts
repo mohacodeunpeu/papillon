@@ -64,7 +64,7 @@ describe("calendar files", () => {
 });
 
 describe("priority", () => {
-  const base = { urgency: 3, impact: 3, effortMinutes: 30, deadline: null, hasBlanks: false };
+  const base = { urgency: 3, impact: 3, effortMinutes: 30, deadline: null, waitsForUser: false };
   const today = "2026-12-26";
 
   it("favours impact, near deadlines, low effort and readiness", () => {
@@ -72,7 +72,7 @@ describe("priority", () => {
     expect(priorityScore({ ...base, impact: 5 }, today)).toBeGreaterThan(score);
     expect(priorityScore({ ...base, deadline: "2026-12-27" }, today)).toBeGreaterThan(score);
     expect(priorityScore({ ...base, effortMinutes: 120 }, today)).toBeLessThan(score);
-    expect(priorityScore({ ...base, hasBlanks: true }, today)).toBeLessThan(score);
+    expect(priorityScore({ ...base, waitsForUser: true }, today)).toBeLessThan(score);
   });
 });
 
@@ -94,6 +94,21 @@ describe("planning", () => {
       "focus_sprint",
     ]);
     expect(plan.tasks.every((task) => task.approvalRequired)).toBe(true);
+  });
+
+  it("refuses a title without a single word", () => {
+    const proposal = demoProposal(NOW, PARIS);
+    const silent = { ...proposal, tasks: [{ ...proposal.tasks[0]!, title: "..." }] };
+    expect(proposalSchema.safeParse(silent).success).toBe(false);
+    expect(proposalSchema.safeParse(proposal).success).toBe(true);
+  });
+
+  it("ranks work PAPILLON can finish above a plain to-do", () => {
+    const [event, reply] = demoProposal(NOW, PARIS).tasks;
+    const same = { urgency: 3, impact: 3, effort_minutes: 10, deadline: "" };
+    const todo = { ...reply!, ...same, title: "A to-do", action: { ...reply!.action, tool: "create_task" as const, title: "x" } };
+    const plan = buildPlan({ summary: "x", tasks: [todo, { ...event!, ...same }] }, NOW, PARIS);
+    expect(plan.tasks.map((task) => task.action.tool)).toEqual(["create_event", "create_task"]);
   });
 
   it("shows the model an example that passes every check", () => {

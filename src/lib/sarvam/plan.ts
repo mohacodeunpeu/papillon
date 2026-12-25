@@ -155,7 +155,7 @@ function parseContent<T>(
   }
   const parsed = format.schema.safeParse(value);
   if (parsed.success) return { value: parsed.data };
-  return refuse(parsed.error.issues.slice(0, 5).map(({ path, code }) => `${path.join(".")} ${code}`).join("; "));
+  return refuse(parsed.error.issues.slice(0, 5).map(({ path, message }) => `${path.join(".")}: ${message}`).join("; "));
 }
 
 export interface PlanProgress {
