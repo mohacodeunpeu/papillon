@@ -255,24 +255,35 @@ export async function revise(
   timeZone: string,
 ): Promise<Action> {
   const current = JSON.stringify(toRawAction(action));
+  const format = {
+    name: "papillon_changes",
+    jsonSchema: changesJsonSchema(action.tool),
+    schema: changesSchema,
+    maxTokens: 2048,
+  };
   const messages: SarvamAI.ChatCompletionRequestMessage[] = [
     { role: "system", content: revisionPrompt(now, timeZone) },
     { role: "user", content: JSON.stringify({ action: toRawAction(action), user_said: words }) },
   ];
   try {
     // A small edit that the user is waiting for, so reasoning stays off.
-    const { value } = await ask(client, messages, "off", {
-      name: "papillon_changes",
-      jsonSchema: changesJsonSchema(action.tool),
-      schema: changesSchema,
-      maxTokens: 2048,
+    const attempt = async () => {
+      const { value } = await ask(client, messages, "off", format);
+      const changed = value && applyChanges(action, value);
+      const checked = changed && checkFacts(changed, `${current} ${words}`, now).action;
+      const revised = checked && parseAction(checked, "", now, timeZone);
+      if (!revised) return { problem: "revision failed validation" };
+      return JSON.stringify(toRawAction(revised)) === current ? { problem: "nothing changed" } : { revised };
+    };
+    const first = await attempt();
+    if (first.revised) return first.revised;
+    // Seen in real runs, mostly in Indian languages: "make it shorter" came back word for word.
+    messages.push({
+      role: "user",
+      content: `That did not work: ${first.problem}. The user said "${words}". Answer with a value that is clearly different from the current one.`,
     });
-    const changed = value && applyChanges(action, value);
-    const checked = changed && checkFacts(changed, `${current} ${words}`, now).action;
-    const revised = checked && parseAction(checked, "", now, timeZone);
-    if (!revised || JSON.stringify(toRawAction(revised)) === current) {
-      throw new SarvamFailure("bad_revision", revised ? "nothing changed" : "revision failed validation");
-    }
+    const { revised, problem } = await attempt();
+    if (!revised) throw new SarvamFailure("bad_revision", problem);
     return revised;
   } catch (error) {
     throw toFailure(error);

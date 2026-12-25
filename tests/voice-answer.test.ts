@@ -91,6 +91,16 @@ describe("spoken change", () => {
     expect(JSON.stringify(format.json_schema.schema)).toContain('["title","start_local","duration_minutes","notes"]');
   });
 
+  it("asks once more when the text came back unchanged", async () => {
+    let calls = 0;
+    const client = createClient((async () => {
+      calls += 1;
+      return Response.json(changes(["title", calls === 1 ? ACTION.title : "Preparation"]));
+    }) as typeof fetch);
+    expect(await revise(client, ACTION, "a clearer title", NOW, ZONE)).toEqual({ ...ACTION, title: "Preparation" });
+    expect(calls).toBe(2);
+  });
+
   it("turns a number nobody said into a blank", async () => {
     const letter: Action = { tool: "draft_reply", to: "", subject: "Account 5520-118", body: "Hello" };
     const { client } = network(changes(["subject", "About 5520-112"]));
