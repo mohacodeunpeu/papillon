@@ -118,6 +118,11 @@ describe("planning", () => {
       buildPlan({ summary: "x", tasks: tasks.map((task) => task!) }, NOW, PARIS).tasks.map(({ action }) => action.tool);
     expect(tools([sending, reply])).toEqual(["draft_reply"]);
     expect(tools([sending])).toEqual(["create_event"]);
+
+    const letter = { ...reply!, action: { ...reply!.action, to: "help@northlight.example" } };
+    const unlabelled = { ...event!, action: { ...event!.action, notes: "- पत्र उघडा\n- Help@northlight.example ला पाठवा" } };
+    expect(tools([unlabelled, letter])).toEqual(["draft_reply"]);
+    expect(tools([event, letter])).toHaveLength(2);
   });
 
   it("shows the model an example that passes every check", () => {

@@ -116,7 +116,7 @@ describe("Sarvam 105B", () => {
     };
     const { client, calls } = network({ json: chat(JSON.stringify(english)) }, { json: chat(JSON.stringify(hindi)) });
     expect(await propose(client, "मदद", NOW, ZONE, "hi-IN")).toEqual(hindi);
-    expect(String(calls[1]!.body)).toContain("That answer cannot be used yet. Write every text field in");
+    expect(String(calls[1]!.body)).toMatch(/cannot be used yet\. It is not written in Hindi\. .+ Write every text field in simple, spoken Hindi/);
   });
 
   it("reads a plan wrapped in a code fence without a second request", async () => {

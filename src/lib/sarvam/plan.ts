@@ -213,7 +213,7 @@ export async function propose(
     const { plan, strangers } = checkPlanFacts(proposal, input, now);
     const { downgraded } = buildPlan(proposal, now, timeZone);
     const spoken = proposal.tasks.map(({ title, reason }) => `${title} ${reason}`).join(" ");
-    const wrongLanguage = isWrittenIn(language, spoken) ? [] : [languageOf(language).writing];
+    const wrongLanguage = isWrittenIn(language, spoken) ? [] : [`It is not written in ${languageOf(language).name}.`];
     if (strangers.length + downgraded.length + wrongLanguage.length > 0) {
       const count = `${strangers.length} unknown numbers, ${wrongLanguage.length} wrong language`;
       console.warn(`[sarvam] ${format.name}: ${count}; ${downgraded.join("; ")}`);
@@ -233,7 +233,7 @@ export async function propose(
     if (first.value) messages.push({ role: "assistant", content: JSON.stringify(first.value) });
     messages.push({
       role: "user",
-      content: `That answer cannot be used yet. ${problem} Write the complete plan again, with every field filled in and every number copied exactly.`,
+      content: `That answer cannot be used yet. ${problem} Write the complete plan again, with every field filled in and every number copied exactly. ${languageOf(language).writing}`,
     });
     const second = await ask(client, messages, "off", format).catch((error: unknown) => {
       // A usable draft is still worth showing when the second request fails.
