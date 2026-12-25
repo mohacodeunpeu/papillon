@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { chime, TIME_IS_UP } from "@/lib/chime";
 import { api, messageOf } from "@/lib/client";
 import { MIN_SPRINT_SECONDS, type Action, type Run } from "@/lib/domain";
+import { DEFAULT_LANGUAGE, languageOf } from "@/lib/languages";
 import { StagePlace } from "./stage/stage";
 import { useRecorder } from "./use-recorder";
 
@@ -30,6 +31,7 @@ export function FocusSprint({ run, action, startedAt, busy, onFinish, onAbandon 
   const [writing, setWriting] = useState(false);
   const rung = useRef(false);
 
+  const language = run.language ?? DEFAULT_LANGUAGE;
   const total = action.durationMinutes * 60;
   const elapsed = Math.max(0, (now - Date.parse(startedAt)) / 1000);
   const left = Math.max(0, total - elapsed);
@@ -61,13 +63,13 @@ export function FocusSprint({ run, action, startedAt, busy, onFinish, onAbandon 
     setWriting(true);
     setNote("");
     try {
-      setOutcome((await api.transcribe(audio)).slice(0, 500));
+      setOutcome((await api.transcribe(audio, language)).slice(0, 500));
     } catch (error) {
       setNote(messageOf(error));
     } finally {
       setWriting(false);
     }
-  }, []);
+  }, [language]);
   const recorder = useRecorder(onAudio, setNote, { stopOnSilence: true });
 
   const steps = action.notes.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -83,7 +85,7 @@ export function FocusSprint({ run, action, startedAt, busy, onFinish, onAbandon 
       >
         {clock(left)}
       </p>
-      <h2 id="sprint" className="mt-3 text-2xl font-semibold leading-snug sm:text-3xl">
+      <h2 id="sprint" lang={languageOf(language).html} className="mt-3 text-2xl font-semibold leading-snug sm:text-3xl">
         {action.title}
       </h2>
 
@@ -133,7 +135,7 @@ export function FocusSprint({ run, action, startedAt, busy, onFinish, onAbandon 
       ) : (
         <>
           {steps.length > 0 && (
-            <ol className="mt-5 space-y-1.5 text-lg text-mist">
+            <ol lang={languageOf(language).html} className="mt-5 space-y-1.5 text-lg text-mist">
               {steps.map((step) => (
                 <li key={step}>{step}</li>
               ))}

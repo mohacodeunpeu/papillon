@@ -25,7 +25,7 @@ function fold(line: string): string {
   let current = "";
   let size = 0;
   for (const char of line) {
-    const bytes = Buffer.byteLength(char);
+    const bytes = new TextEncoder().encode(char).length;
     if (size + bytes > 75) {
       lines.push(current);
       current = " ";

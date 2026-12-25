@@ -9,11 +9,13 @@ const PRICE = {
   chatOutputPerMillion: 25,
   decisionInputPerMillion: 4,
   documentPerPage: 0.5,
+  translationPerThousandChars: 2,
 };
 
 export const estimate = {
   stt: (seconds: number) => (seconds / 60) * PRICE.sttPerMinute,
   tts: (characters: number) => (characters / 1000) * PRICE.ttsPerThousandChars,
+  translation: (characters: number) => (characters / 1000) * PRICE.translationPerThousandChars,
   decision: (inputTokens: number) => (inputTokens * PRICE.decisionInputPerMillion) / 1e6,
   document: (pages: number) => pages * PRICE.documentPerPage,
   chat: (inputTokens: number, outputTokens: number) =>
@@ -25,7 +27,7 @@ const limit = (name: string, fallback: number) => {
   return process.env[name] && Number.isFinite(value) && value >= 0 ? value : fallback;
 };
 
-export type Service = "stt" | "chat" | "tts" | "decision" | "document";
+export type Service = "stt" | "chat" | "tts" | "decision" | "document" | "translation";
 
 /** Reserves the worst-case cost before a call so that parallel calls cannot overshoot the cap. */
 export async function reserve(store: ServerStore, sessionId: string, service: Service, inr: number) {

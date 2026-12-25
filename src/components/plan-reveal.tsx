@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Run } from "@/lib/domain";
+import { languageOf, type LanguageCode } from "@/lib/languages";
 import type { PlanProgress } from "@/lib/sarvam/plan";
 import { StagePlace } from "./stage/stage";
 
@@ -11,6 +12,7 @@ const HOLD_MS = 3000;
 
 interface Props {
   heard: string;
+  language: LanguageCode;
   progress: PlanProgress | null;
   /** Set once the plan is checked and ranked. */
   run: Run | null;
@@ -21,7 +23,7 @@ interface Props {
  * What the model writes appears as it is written. Then the fixed rules rank it, the order
  * changes in front of the user, and one move is left.
  */
-export function PlanReveal({ heard, progress, run, onDone }: Props) {
+export function PlanReveal({ heard, language, progress, run, onDone }: Props) {
   const [ranked, setRanked] = useState(false);
   useEffect(() => {
     if (!run) return;
@@ -50,9 +52,9 @@ export function PlanReveal({ heard, progress, run, onDone }: Props) {
       <h1 role="status" className="mt-4 text-center text-3xl font-semibold sm:text-4xl">
         {run ? "One goes first" : rows.length > 0 ? "Pulling it apart" : "Listening to what matters"}
       </h1>
-      <blockquote className="mx-auto mt-3 line-clamp-3 max-w-xl text-center text-mist">“{heard}”</blockquote>
+      <blockquote lang={languageOf(language).html} className="mx-auto mt-3 line-clamp-3 max-w-xl text-center text-mist">“{heard}”</blockquote>
       {run?.mode === "demo" && <p className="mt-2 text-center text-sm text-pollen">Guided demo. Scripted plan, no Sarvam call.</p>}
-      <ol aria-label="Tasks found" className="relative mx-auto mt-8 max-w-xl" style={{ height: rows.length * ROW }}>
+      <ol aria-label="Tasks found" lang={languageOf(language).html} className="relative mx-auto mt-8 max-w-xl" style={{ height: rows.length * ROW }}>
         {rows.map((row, index) => {
           const rank = run && ranked ? run.tasks.findIndex((task) => task.id === row.id) : index;
           const first = ranked && rank === 0;

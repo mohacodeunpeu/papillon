@@ -1,6 +1,7 @@
 import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
+import type { LanguageCode } from "../languages";
 import {
   actionJsonSchema,
   parseAction,
@@ -160,10 +161,11 @@ export async function propose(
   input: string,
   now: Date,
   timeZone: string,
+  language: LanguageCode,
   onProgress?: (progress: PlanProgress) => void,
 ): Promise<Proposal> {
   const messages: SarvamAI.ChatCompletionRequestMessage[] = [
-    { role: "system", content: plannerPrompt(now, timeZone) },
+    { role: "system", content: plannerPrompt(now, timeZone, language) },
     { role: "user", content: input },
   ];
   const reasoning = configuredReasoning();

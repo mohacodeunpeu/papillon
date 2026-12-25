@@ -66,7 +66,7 @@ async function measure(request: string): Promise<Result> {
       reading: "Reading it with Sarvam 105B",
       intention: request,
       timeZone: ZONE,
-      propose: (now) => propose(createClient(), request, now, ZONE),
+      propose: (now) => propose(createClient(), request, now, ZONE, "en-IN"),
     });
     const planMs = Math.round(performance.now() - start);
     const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId)!;

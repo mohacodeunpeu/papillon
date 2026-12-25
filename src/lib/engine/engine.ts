@@ -12,6 +12,7 @@ import {
   type Task,
 } from "../domain";
 import { buildPlan, checkAction, toRawAction, type Proposal } from "../planner";
+import { DEFAULT_LANGUAGE, languageOf, type LanguageCode } from "../languages";
 import type { Decision } from "../sarvam/decide";
 import { transition } from "../state-machine";
 import { addDays, fromLocal, toLocal } from "../time";
@@ -46,6 +47,7 @@ export async function startRun(options: {
   mode: RunMode;
   intention: string;
   timeZone: string;
+  language?: LanguageCode;
   /** Name of the photo or PDF the words came from. */
   source?: string | null;
   /** What the timeline says about where the plan comes from. */
@@ -60,6 +62,7 @@ export async function startRun(options: {
     mode: options.mode,
     state: "INPUT",
     timeZone: options.timeZone,
+    language: options.language ?? DEFAULT_LANGUAGE,
     intention: options.intention,
     source: options.source ?? null,
     summary: "",
@@ -393,6 +396,7 @@ export async function followUp(options: {
     intention: run.intention,
     source: run.source,
     timeZone: run.timeZone,
+    language: run.language,
     reading: "Same block as before, at the next possible day",
     propose: async () => ({
       summary: run.summary,
@@ -400,7 +404,7 @@ export async function followUp(options: {
         {
           title: task.title,
           intent: task.intent,
-          reason: "It did not happen last time. Same block, new day.",
+          reason: languageOf(run.language).movedReason,
           urgency: task.urgency,
           impact: task.impact,
           effort_minutes: task.effortMinutes,
@@ -415,23 +419,25 @@ export async function followUp(options: {
 
 /** Text for the spoken report. Built from stored facts, so the voice cannot claim more than was verified. */
 export function spokenText(run: Run): string | null {
+  const { say, when } = languageOf(run.language);
   if (run.state === "APPROVAL") {
     const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId);
     if (!task) return null;
-    const label = run.receipts.length > 0 ? "next" : "first";
-    const question = task.action.tool === "focus_sprint" ? "Shall we start?" : "Shall I do it?";
-    return `Your ${label} move: ${task.title}. ${task.reason} ${question}`;
+    const move = run.receipts.length > 0 ? say.nextMove : say.firstMove;
+    return `${move(task.title, task.reason)} ${task.action.tool === "focus_sprint" ? say.shallWeStart : say.shallI}`;
   }
   if (run.state === "EXECUTE" && run.focus) {
     const action = run.tasks.find((candidate) => candidate.id === run.currentTaskId)?.action;
     if (action?.tool !== "focus_sprint") return null;
-    return `Your ${action.durationMinutes} minutes start now. Only this: ${action.title}. I am here until you are done.`;
+    return say.sprintStarts(action.title, action.durationMinutes);
   }
   if (run.state === "REPORT") {
     const receipt = run.receipts.at(-1);
-    if (!receipt) return null;
-    const next = receipt.next ? " Let us look at the next one." : " That was the last one.";
-    return `Done, and checked. ${receipt.action}. ${receipt.result}${next}`;
+    const action = run.tasks.find((candidate) => candidate.id === receipt?.taskId)?.action;
+    if (!receipt || !action) return null;
+    const time = action.tool === "create_event" ? when(action.startLocal) : "";
+    const result = say.result ? say.result(action, time) : `${receipt.action}. ${receipt.result}`;
+    return `${say.done} ${result} ${receipt.next ? say.another : say.last}`;
   }
   return null;
 }
@@ -453,7 +459,7 @@ export async function answer(options: {
   taskId: string;
   action: unknown;
   words: string;
-  decide: (words: string, action: Action) => Promise<Decision>;
+  decide: (words: string, action: Action, language: LanguageCode) => Promise<Decision>;
   revise: (words: string, action: Action, timeZone: string) => Promise<Action>;
   now?: () => Date;
 }): Promise<AnswerResult> {
@@ -465,7 +471,7 @@ export async function answer(options: {
     throw new EngineError("Check the fields first, then answer again.", 422);
   }
 
-  const { reply, probability } = await options.decide(words, shown.data);
+  const { reply, probability, english } = await options.decide(words, shown.data, run.language ?? DEFAULT_LANGUAGE);
   switch (reply) {
     case "approve":
       return {
@@ -476,7 +482,7 @@ export async function answer(options: {
           runId,
           taskId,
           action: shown.data,
-          approval: { method: "voice", words, probability },
+          approval: { method: "voice", words, probability, ...(english && { english }) },
           now: options.now,
         }),
       };

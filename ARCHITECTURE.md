@@ -42,10 +42,16 @@ The first bytes of the file decide its type. PDFs are limited to 3 pages, counte
 A misheard yes is the worst mistake this product can make, so a spoken answer passes three gates:
 
 1. Sarvam Prism must rate "approve" at 90% or more.
-2. Any hesitant word, such as "but", "wait" or "if", blocks the approval whatever the model says.
+2. Any hesitant word, such as "but", "wait" or "if", blocks the approval whatever the model says. The list covers English, Hindi, and Hindi written in Latin letters.
 3. The approved values go through the same `authorize` check as the button.
 
 "Make it 6 pm" is a change, never an approval. Sarvam 105B edits the action, the screen shows it, and PAPILLON asks again. The receipt keeps the words that approved the action and the probability.
+
+In Hindi, a yes has to hold twice. Mayura translates the answer, Prism reads both versions, and a hesitant word in either one blocks the approval. Prism's own documentation reports that far fewer Indian-language answers reach 90% than English ones, so the translation helps it decide without lowering the bar. If the translation fails, nothing is executed.
+
+## Languages
+
+`src/lib/languages.ts` holds everything that depends on the language: the voice, the fixed sentences around the plan, how a time is said, and the examples. The language is stored with the run, so a plan started in Hindi stays in Hindi. A language is added to that table only when its whole journey is ready.
 
 ## State machine
 
@@ -113,4 +119,4 @@ Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeou
 - SQLite needs a persistent disk. On Vercel, live mode stays off without a database address.
 - Several instances can start at once on an empty database. The table setup retries when another instance creates the same object first.
 - The per-session cap can be reset by clearing cookies. The daily cap cannot.
-- English only. Hindi will be added after the main journey is tested with real voices.
+- Buttons, labels and receipts are in English in every language. What the user says, reads in the plan and hears is in the chosen one.

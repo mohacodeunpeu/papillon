@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { chime, VERIFIED } from "@/lib/chime";
 import { api, messageOf, type AppState } from "@/lib/client";
 import type { Action, Run, RunState } from "@/lib/domain";
+import { DEFAULT_LANGUAGE, languageOf, LANGUAGE_CODES, matchLanguage, type LanguageCode } from "@/lib/languages";
 import type { PlanProgress } from "@/lib/sarvam/plan";
 import { Composer, type Attachment } from "./composer";
 import { FocusSprint } from "./focus-sprint";
@@ -20,6 +21,13 @@ import { useRecorder } from "./use-recorder";
 const SILENCE = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
 
 const RUN_KEY = "papillon.run";
+const LANGUAGE_KEY = "papillon.language";
+
+/** The language chosen last time on this device, or the first one of the browser that PAPILLON knows. */
+function preferredLanguage(): LanguageCode {
+  const chosen = localStorage.getItem(LANGUAGE_KEY);
+  return LANGUAGE_CODES.find((code) => code === chosen) ?? matchLanguage(navigator.languages);
+}
 
 /** Used when the user shows a document and says nothing about it. */
 const DOCUMENT_ONLY = "Help me deal with this document.";
@@ -41,6 +49,7 @@ type Pending = "transcribing" | "planning" | "acting" | null;
 export function Studio() {
   const [state, setState] = useState<AppState | null>(null);
   const [run, setRun] = useState<Run | null>(null);
+  const [language, setLanguage] = useState<LanguageCode>(DEFAULT_LANGUAGE);
   const [heard, setHeard] = useState("");
   const [typed, setTyped] = useState("");
   const [attachment, setAttachment] = useState<Attachment | null>(null);
@@ -69,6 +78,7 @@ export function Studio() {
       .then((loaded) => {
         if (!current) return;
         setState(loaded);
+        setLanguage(preferredLanguage());
         if (loaded.problem) setError(loaded.problem);
       })
       .catch((cause: unknown) => current && setError(messageOf(cause)));
@@ -179,14 +189,14 @@ export function Studio() {
       const intention = words.trim() || DOCUMENT_ONLY;
       setHeard(intention);
       setProgress(null);
-      const planned = await work("planning", () => api.start(intention, attachment ?? undefined, setProgress));
+      const planned = await work("planning", () => api.start(intention, attachment ?? undefined, language, setProgress));
       // Keep the words on screen if planning fails, so the user never has to repeat them.
       if (!planned) return setTyped(words);
       setRevealing(true);
       setAttachment(null);
       setTyped("");
     },
-    [attachment, work],
+    [attachment, language, work],
   );
   const onRevealed = useCallback(() => setRevealing(false), []);
 
@@ -196,13 +206,13 @@ export function Studio() {
       setPending("transcribing");
       voice.current = true;
       try {
-        await plan(await api.transcribe(audio));
+        await plan(await api.transcribe(audio, language));
       } catch (cause) {
         setError(messageOf(cause));
         setPending(null);
       }
     },
-    [plan],
+    [language, plan],
   );
 
   const recorder = useRecorder(onAudio, setError);
@@ -247,7 +257,15 @@ export function Studio() {
 
   if (pending === "planning" || (run && revealing)) {
     const ready = revealing ? run : null;
-    return <PlanReveal heard={ready?.intention ?? heard} progress={progress} run={ready} onDone={onRevealed} />;
+    return (
+      <PlanReveal
+        heard={ready?.intention ?? heard}
+        language={ready ? (ready.language ?? DEFAULT_LANGUAGE) : language}
+        progress={progress}
+        run={ready}
+        onDone={onRevealed}
+      />
+    );
   }
 
   const task = run?.tasks.find((candidate) => candidate.id === run.currentTaskId);
@@ -298,10 +316,10 @@ export function Studio() {
                     </span>
                   )}
                 </p>
-                <h1 className="mt-1.5 text-2xl font-bold leading-[1.06] tracking-tight sm:text-4xl lg:text-[2.75rem]">
+                <h1 lang={languageOf(run.language).html} className="mt-1.5 text-2xl font-bold leading-[1.06] tracking-tight sm:text-4xl lg:text-[2.75rem]">
                   {task.title}
                 </h1>
-                <p className="mt-2.5 max-w-prose text-mist sm:text-lg lg:mt-4">{task.reason}</p>
+                <p lang={languageOf(run.language).html} className="mt-2.5 max-w-prose text-mist sm:text-lg lg:mt-4">{task.reason}</p>
                 {run.source && <p className="mt-3 text-sm text-mist">Prepared from {run.source}</p>}
               </div>
             )}
@@ -419,6 +437,11 @@ export function Studio() {
           {alert}
           {live && (
             <Composer
+              language={language}
+              onLanguage={(chosen) => {
+                localStorage.setItem(LANGUAGE_KEY, chosen);
+                setLanguage(chosen);
+              }}
               text={typed}
               onText={setTyped}
               attachment={attachment}

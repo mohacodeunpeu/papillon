@@ -31,7 +31,8 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 
 ## P2: only if P0 and P1 are solid
 
-- [ ] Hindi, once tested with a native speaker
+- [x] Hindi in the whole journey
+- [ ] Hindi checked by a native speaker
 - [ ] Google Calendar and Gmail drafts through OAuth
 
 ## Submission

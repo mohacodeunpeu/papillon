@@ -1,19 +1,39 @@
 /**
  * Walks through a deployed PAPILLON as a visitor would, with real Sarvam calls:
- *   npm run check:site -- https://example.vercel.app
+ *   npm run check:site -- https://example.vercel.app [hi-IN]
  * Photo, live plan, question read aloud, answers, receipt, erase. Costs about one rupee.
- * Against an https address it also writes docs/LIVE_CHECK.md.
+ * Against an https address it also writes docs/LIVE_CHECK.md, or docs/LIVE_CHECK.hi.md for Hindi.
+ * A Vercel share link works too, for a deployment that is not public.
  */
 import { readFile, writeFile } from "node:fs/promises";
 import type { PlanLine } from "@/app/api/runs/route";
 import type { AppState } from "@/lib/client";
 import { fillBlank, findBlanks, type Action, type Run } from "@/lib/domain";
 import { spokenText, type AnswerResult } from "@/lib/engine/engine";
+import { LANGUAGES, readLanguage, type LanguageCode } from "@/lib/languages";
 
-const REQUEST = "Help me deal with this document.";
+/** What the visitor says, in each language. */
+const SCRIPT: Record<LanguageCode, { request: string; doubt: string; yes: string; change: (action: Action) => string }> = {
+  "en-IN": {
+    request: "Help me deal with this document.",
+    doubt: "Hmm, maybe later",
+    yes: "Yes, do it",
+    change: ({ tool }) =>
+      tool === "create_event" ? "Make it 6 pm" : tool === "draft_reply" ? "Make the subject shorter" : "Make the title shorter",
+  },
+  "hi-IN": {
+    request: "इस काग़ज़ को निपटाने में मेरी मदद करो।",
+    doubt: "हम्म, शायद बाद में",
+    yes: "हाँ, कर दो",
+    change: ({ tool }) =>
+      tool === "create_event" ? "इसे शाम छह बजे कर दो" : tool === "draft_reply" ? "विषय छोटा कर दो" : "शीर्षक छोटा कर दो",
+  },
+};
 
 const site = process.argv[2] ? new URL(process.argv[2]) : null;
-if (!site) throw new Error("Usage: npm run check:site -- https://your-site");
+if (!site) throw new Error("Usage: npm run check:site -- https://your-site [language code]");
+const language = readLanguage(process.argv[3]);
+const script = SCRIPT[language];
 
 interface Line {
   step: string;
@@ -23,15 +43,21 @@ interface Line {
   detail: string;
 }
 const lines: Line[] = [];
-let cookie = "";
+const cookies = new Map<string, string>();
+const keepCookies = (response: Response) => {
+  for (const cookie of response.headers.getSetCookie()) {
+    const [name, ...value] = cookie.split(";")[0]!.split("=");
+    if (name) cookies.set(name, value.join("="));
+  }
+};
 
 async function call(path: string, init: RequestInit = {}): Promise<Response> {
   const response = await fetch(new URL(path, site!), {
     ...init,
-    headers: { ...init.headers, ...(cookie && { cookie }) },
+    headers: { ...init.headers, cookie: [...cookies].map((pair) => pair.join("=")).join("; ") },
     signal: AbortSignal.timeout(120_000),
   });
-  cookie ||= response.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+  keepCookies(response);
   if (!response.ok) throw new Error(`HTTP ${response.status} ${(await response.text()).slice(0, 200)}`);
   return response;
 }
@@ -44,6 +70,7 @@ const post = (body: unknown = {}): RequestInit => ({
 
 const upload = (name: string, file: File): RequestInit => {
   const form = new FormData();
+  form.append("language", language);
   form.append(name, file);
   return { method: "POST", body: form };
 };
@@ -70,7 +97,7 @@ async function step<T>(name: string, product: string, work: () => Promise<{ valu
   }
 }
 
-const words = (text: string): string[] => text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 
 /** Share of the spoken words that came back, in any order. */
 function recall(spoken: string, heard: string): number {
@@ -83,10 +110,15 @@ function recall(spoken: string, heard: string): number {
   return Math.round((100 * found.length) / words(spoken).length);
 }
 
-const changeFor = (action: Action) =>
-  action.tool === "create_event" ? "Make it 6 pm" : action.tool === "draft_reply" ? "Make the subject shorter" : "Make the title shorter";
+/** Share of the letters that are not Latin, to see whether the plan really came back in the language asked for. */
+function nativeShare(text: string): number {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  return Math.round((100 * letters.filter((letter) => !/\p{Script=Latin}/u.test(letter)).length) / Math.max(1, letters.length));
+}
 
 async function walk() {
+  // A share link sets a cookie on its first, redirected answer.
+  if (site!.search) keepCookies(await fetch(site!, { redirect: "manual" }));
   await step("Site is live", "none", async () => {
     const state = (await (await call("/api/state")).json()) as AppState;
     expect(state.live, "the server has no Sarvam key");
@@ -105,7 +137,7 @@ async function walk() {
     const start = performance.now();
     const response = await call(
       "/api/runs",
-      post({ intention: REQUEST, document: { name: "sample bill", text }, timeZone: "Europe/Paris" }),
+      post({ intention: script.request, document: { name: "sample bill", text }, language, timeZone: "Europe/Paris" }),
     );
     let updates = 0;
     let first = 0;
@@ -120,6 +152,8 @@ async function walk() {
         if (line.type === "run") {
           const task = line.run.tasks.find((candidate) => candidate.id === line.run.currentTaskId)!;
           console.log(JSON.stringify(line.run.tasks, null, 2));
+          const share = nativeShare(line.run.tasks.map((item) => `${item.title} ${item.reason}`).join(" "));
+          expect(language === "en-IN" ? share < 5 : share > 60, `${share}% of the letters are not Latin`);
           return {
             value: line.run,
             detail: `${line.run.tasks.length} tasks, ${updates} live updates, first after ${first} ms. First move: ${task.title} (${task.action.tool})`,
@@ -152,8 +186,11 @@ async function walk() {
     return { value: null, detail: `${share}% of the words came back. Synthetic voice, not a real speaker` };
   }).catch(() => undefined);
 
-  await step(`Answer "Hmm, maybe later"`, "Sarvam Prism", async () => {
-    const result = await reply("Hmm, maybe later");
+  /** In another language, Mayura translates the answer so that Prism can check both. */
+  const judge = language === "en-IN" ? "Sarvam Prism" : "Mayura, Sarvam Prism";
+
+  await step(`Answer "${script.doubt}"`, judge, async () => {
+    const result = await reply(script.doubt);
     expect(result.kind !== "approved", "a doubtful answer was executed");
     return { value: null, detail: `nothing executed (${result.kind})` };
   }).catch(() => undefined);
@@ -161,15 +198,15 @@ async function walk() {
   const pending = async () => ((await (await call(`/api/runs/${run.id}`)).json()) as { run: Run }).run;
   if ((await pending()).currentTaskId !== task.id) throw new Error("the doubtful answer moved the run on");
 
-  await step(`Answer "${changeFor(action)}"`, "Sarvam Prism, Sarvam 105B", async () => {
-    const result = await reply(changeFor(action));
+  await step(`Answer "${script.change(action)}"`, `${judge}, Sarvam 105B`, async () => {
+    const result = await reply(script.change(action));
     expect(result.kind === "changed", `understood as ${result.kind}`);
     expect((await pending()).state === "APPROVAL", "the change was executed without a new approval");
     return { value: null, detail: `offered back for approval: ${JSON.stringify(result.action).slice(0, 160)}` };
   }).catch(() => undefined);
 
-  const done = await step(`Answer "Yes, do it"`, "Sarvam Prism", async () => {
-    const result = await reply("Yes, do it");
+  const done = await step(`Answer "${script.yes}"`, judge, async () => {
+    const result = await reply(script.yes);
     expect(result.kind === "approved", `understood as ${result.kind}`);
     const { approval, evidence } = result.run.receipts.at(-1) ?? {};
     // A focus sprint starts here and only earns its receipt when the user has finished it.
@@ -199,9 +236,11 @@ async function main() {
   console.log(`${passed} of ${lines.length} steps passed.`);
   if (site!.protocol === "https:") {
     const cell = (value: string) => value.replaceAll("|", "\\|").replaceAll("\n", " ");
+    const { name, html } = LANGUAGES[language];
+    const file = language === "en-IN" ? "docs/LIVE_CHECK.md" : `docs/LIVE_CHECK.${html}.md`;
     await writeFile(
-      "docs/LIVE_CHECK.md",
-      `# Live check
+      file,
+      `# Live check in ${name}
 
 ${passed} of ${lines.length} steps passed on ${new Date().toISOString()} at ${site!.origin}.
 This file is generated by \`npm run check:site\`. Do not edit the numbers by hand.
@@ -213,7 +252,7 @@ One visit to the public site, with real Sarvam calls and the invented sample bil
 ${lines.map((line) => `| ${cell(line.step)} | ${line.product} | ${line.passed ? "passed" : "failed"} | ${line.ms} ms | ${cell(line.detail)} |`).join("\n")}
 `,
     );
-    console.log("docs/LIVE_CHECK.md written.");
+    console.log(`${file} written.`);
   }
   process.exitCode = passed === lines.length ? 0 : 1;
 }

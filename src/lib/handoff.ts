@@ -36,7 +36,7 @@ function address(to: string): string {
 }
 
 export const fileName = (title: string) =>
-  title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "document";
+  title.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 60) || "document";
 
 export type TextLine = { kind: "heading" | "item" | "text" | "space"; text: string };
 

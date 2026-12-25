@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { DEFAULT_LANGUAGE } from "@/lib/languages";
 import { revisionPrompt } from "@/lib/planner";
 import { estimate, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { decide } from "@/lib/sarvam/decide";
 import { MAX_OUTPUT_TOKENS, revise } from "@/lib/sarvam/plan";
+import { toEnglish } from "@/lib/sarvam/translate";
 import { answer, EngineError } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
 
@@ -32,9 +34,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       sessionId,
       runId: (await params).id,
       ...body.data,
-      decide: async (words, action) => {
-        await reserve(store, sessionId, "decision", estimate.decision(size));
-        return decide(client, words, action);
+      decide: async (words, action, language) => {
+        let english: string | undefined;
+        if (language !== DEFAULT_LANGUAGE) {
+          await reserve(store, sessionId, "translation", estimate.translation(words.length));
+          english = await toEnglish(client, words, language);
+        }
+        await reserve(store, sessionId, "decision", estimate.decision(size + (english?.length ?? 0)));
+        return decide(client, words, action, english);
       },
       revise: async (words, action, timeZone) => {
         const now = new Date();

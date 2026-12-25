@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Run } from "@/lib/domain";
+import { DEFAULT_LANGUAGE, LANGUAGE_CODES } from "@/lib/languages";
 import { plannerPrompt } from "@/lib/planner";
 import { estimate, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
@@ -13,6 +14,7 @@ export const maxDuration = 120;
 
 const bodySchema = z.object({
   timeZone: z.string().max(64).refine(isValidTimeZone),
+  language: z.enum(LANGUAGE_CODES).default(DEFAULT_LANGUAGE),
   intention: z.string().trim().min(3).max(2000),
   document: z.object({ name: z.string().trim().min(1).max(120), text: z.string().min(1).max(MAX_TEXT) }).optional(),
 });
@@ -68,8 +70,8 @@ export async function POST(request: Request) {
 
     const client = createClient();
     const input = planningInput(body.intention, body.document?.text);
-    // Characters over-count English tokens. Doubled because a bad plan is retried once.
-    const inputTokens = plannerPrompt(new Date(), body.timeZone).length + input.length;
+    // Characters over-count tokens in every script used here. Doubled because a bad plan is retried once.
+    const inputTokens = plannerPrompt(new Date(), body.timeZone, body.language).length + input.length;
     await reserve(store, sessionId, "chat", 2 * estimate.chat(inputTokens, MAX_OUTPUT_TOKENS));
     return streamPlan((onProgress) =>
       startRun({
@@ -79,8 +81,9 @@ export async function POST(request: Request) {
         intention: body.intention,
         source: body.document?.name,
         timeZone: body.timeZone,
+        language: body.language,
         reading: "Reading it with Sarvam 105B",
-        propose: (now) => propose(client, input, now, body.timeZone, onProgress),
+        propose: (now) => propose(client, input, now, body.timeZone, body.language, onProgress),
       }),
     );
   });
