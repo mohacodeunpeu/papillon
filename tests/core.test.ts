@@ -111,6 +111,15 @@ describe("planning", () => {
     expect(plan.tasks.map((task) => task.action.tool)).toEqual(["create_event", "create_task"]);
   });
 
+  it("leaves out a task that only sends another one, unless nothing else is left", () => {
+    const [event, reply] = demoProposal(NOW, PARIS).tasks;
+    const sending = { ...event!, kind: "sends_or_checks_another_task" as const };
+    const tools = (tasks: (typeof sending | typeof reply)[]) =>
+      buildPlan({ summary: "x", tasks: tasks.map((task) => task!) }, NOW, PARIS).tasks.map(({ action }) => action.tool);
+    expect(tools([sending, reply])).toEqual(["draft_reply"]);
+    expect(tools([sending])).toEqual(["create_event"]);
+  });
+
   it("shows the model an example that passes every check", () => {
     const plan = buildPlan(proposalSchema.parse(exampleAnswer(NOW, PARIS)), NOW, PARIS);
     expect(plan.downgraded).toEqual([]);
