@@ -153,6 +153,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
   "bn-IN": {
     name: "Bengali",
     label: "বাংলা",
+    script: "Bengali",
     html: "bn",
     when: spokenWhen(
       "bn-IN",
@@ -198,6 +199,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
   "mr-IN": {
     name: "Marathi",
     label: "मराठी",
+    script: "Devanagari",
     html: "mr",
     when: spokenWhen(
       "mr-IN",
@@ -243,6 +245,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
   "te-IN": {
     name: "Telugu",
     label: "తెలుగు",
+    script: "Telugu",
     html: "te",
     when: spokenWhen(
       "te-IN",
@@ -289,6 +292,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
   "ta-IN": {
     name: "Tamil",
     label: "தமிழ்",
+    script: "Tamil",
     html: "ta",
     when: spokenWhen(
       "ta-IN",

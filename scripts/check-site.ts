@@ -10,7 +10,7 @@ import type { PlanLine } from "@/app/api/runs/route";
 import type { AppState } from "@/lib/client";
 import { fillBlank, findBlanks, type Action, type Run } from "@/lib/domain";
 import { spokenText, type AnswerResult } from "@/lib/engine/engine";
-import { LANGUAGES, readLanguage, type LanguageCode } from "@/lib/languages";
+import { isWrittenIn, LANGUAGES, readLanguage, type LanguageCode } from "@/lib/languages";
 
 /** What the visitor says, in each language. */
 const SCRIPT: Record<LanguageCode, { request: string; doubt: string; yes: string; change: (action: Action) => string }> = {
@@ -138,12 +138,6 @@ function recall(spoken: string, heard: string): number {
   return Math.round((100 * found.length) / words(spoken).length);
 }
 
-/** Share of the letters that are not Latin, to see whether the plan really came back in the language asked for. */
-function nativeShare(text: string): number {
-  const letters = text.match(/\p{L}/gu) ?? [];
-  return Math.round((100 * letters.filter((letter) => !/\p{Script=Latin}/u.test(letter)).length) / Math.max(1, letters.length));
-}
-
 async function walk() {
   // A share link sets a cookie on its first, redirected answer.
   if (site!.search) keepCookies(await fetch(site!, { redirect: "manual" }));
@@ -180,8 +174,8 @@ async function walk() {
         if (line.type === "run") {
           const task = line.run.tasks.find((candidate) => candidate.id === line.run.currentTaskId)!;
           console.log(JSON.stringify(line.run.tasks, null, 2));
-          const share = nativeShare(line.run.tasks.map((item) => `${item.title} ${item.reason}`).join(" "));
-          expect(language === "en-IN" ? share < 5 : share > 60, `${share}% of the letters are not Latin`);
+          const spoken = line.run.tasks.map((item) => `${item.title} ${item.reason}`).join(" ");
+          expect(isWrittenIn(language, spoken), `not written in ${LANGUAGES[language].name}: ${spoken.slice(0, 120)}`);
           return {
             value: line.run,
             detail: `${line.run.tasks.length} tasks, ${updates} live updates, first after ${first} ms. First move: ${task.title} (${task.action.tool})`,
