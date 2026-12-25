@@ -7,7 +7,7 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 - [x] Engine: plan, approval, execution, verification, receipt
 - [x] Five working tools
 - [x] Voice and text interface, FIRST MOVE, Action Receipt, finished actions, guided demo
-- [ ] Each Sarvam API tested with a real key
+- [x] Each Sarvam API tested with a real key
 - [ ] Full voice journey tested on a real iPhone and a real Mac
 - [x] Hosted `Store` (Postgres)
 - [x] Public deployment
@@ -25,7 +25,7 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 - [x] Plan shown while it is written
 - [x] The calendar entry leads back to the work when its time comes
 - [x] Hand-off links to Google Calendar, Gmail, WhatsApp and PDF
-- [ ] Check that `sarvam-105b` streams with a strict JSON schema. If not, planning falls back to a plain request
+- [x] Check that `sarvam-105b` streams with a strict JSON schema: it does, and the first title shows after about a second
 - [ ] Particle butterfly checked for smoothness on a real phone
 - [ ] Tune the 90% threshold from real recordings
 - [ ] Five short tests with real people, reported with their consent

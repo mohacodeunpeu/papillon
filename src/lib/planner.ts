@@ -338,8 +338,8 @@ export interface BuiltPlan {
 
 /**
  * True for a task that adds nothing to a draft in the same plan, such as "open the email and send it".
- * The model is asked to label them and missed two in real runs, in Hindi and Marathi. Both named the
- * draft's address, which gives such a task away in any language.
+ * The model is asked to label them and missed three in real runs, in English, Hindi and Marathi.
+ * All three named the draft's address, which gives such a task away in any language.
  */
 function onlySends({ kind, action }: Proposal["tasks"][number], plan: Proposal): boolean {
   if (kind === "sends_or_checks_another_task") return true;

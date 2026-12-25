@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { DEFAULT_LANGUAGE } from "@/lib/languages";
 import { revisionPrompt } from "@/lib/planner";
-import { estimate, reserve } from "@/lib/sarvam/budget";
+import { estimate, meter, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { decide } from "@/lib/sarvam/decide";
 import { MAX_REVISION_TOKENS, revise } from "@/lib/sarvam/plan";
@@ -47,9 +47,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       revise: async (words, action, timeZone, english) => {
         const now = new Date();
         const input = revisionPrompt(now, timeZone).length + size + (english?.length ?? 0);
-        // Doubled because an edit that changes nothing is asked for once more.
-        await reserve(store, sessionId, "chat", 2 * estimate.chat(input, MAX_REVISION_TOKENS));
-        return revise(client, action, words, now, timeZone, english);
+        // Two tries, because an edit that changes nothing is asked for once more.
+        const spend = await meter(store, sessionId, "chat", 2, estimate.chat(input, MAX_REVISION_TOKENS));
+        return spend((onCost) => revise(client, action, words, now, timeZone, english, onCost));
       },
     });
     return NextResponse.json(result);

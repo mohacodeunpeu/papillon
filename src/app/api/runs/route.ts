@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Run } from "@/lib/domain";
 import { DEFAULT_LANGUAGE, LANGUAGE_CODES } from "@/lib/languages";
 import { plannerPrompt } from "@/lib/planner";
-import { estimate, reserve } from "@/lib/sarvam/budget";
+import { estimate, meter } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { MAX_OUTPUT_TOKENS, planningInput, propose, type PlanProgress } from "@/lib/sarvam/plan";
 import { MAX_TEXT } from "@/lib/sarvam/read-document";
@@ -70,9 +70,9 @@ export async function POST(request: Request) {
 
     const client = createClient();
     const input = planningInput(body.intention, body.document?.text);
-    // Characters over-count tokens in every script used here. Doubled because a bad plan is retried once.
+    // Characters over-count tokens in every script used here. Two tries, because a bad plan is asked for once more.
     const inputTokens = plannerPrompt(new Date(), body.timeZone, body.language).length + input.length;
-    await reserve(store, sessionId, "chat", 2 * estimate.chat(inputTokens, MAX_OUTPUT_TOKENS));
+    const spend = await meter(store, sessionId, "chat", 2, estimate.chat(inputTokens, MAX_OUTPUT_TOKENS));
     return streamPlan((onProgress) =>
       startRun({
         store,
@@ -83,7 +83,8 @@ export async function POST(request: Request) {
         timeZone: body.timeZone,
         language: body.language,
         reading: "Reading it with Sarvam 105B",
-        propose: (now) => propose(client, input, now, body.timeZone, body.language, onProgress),
+        propose: (now) =>
+          spend((onCost) => propose(client, input, now, body.timeZone, body.language, onProgress, onCost)),
       }),
     );
   });
