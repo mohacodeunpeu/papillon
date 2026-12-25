@@ -77,14 +77,35 @@ describe("Sarvam 105B", () => {
     });
   });
 
-  it("retries once without reasoning when no JSON came back", async () => {
+  it("retries once without reasoning, and says what was wrong", async () => {
+    const proposal = demoProposal(NOW, ZONE);
+    const blank = { ...proposal.tasks[0]!, title: "", urgency: 0 };
     const { client, calls } = network(
-      { json: chat(null) },
-      { json: chat(JSON.stringify(demoProposal(NOW, ZONE))) },
+      { json: chat(JSON.stringify({ ...proposal, tasks: [blank] })) },
+      { json: chat(JSON.stringify(proposal)) },
     );
-    await propose(client, "help", NOW, ZONE);
+    expect(await propose(client, "help", NOW, ZONE)).toEqual(proposal);
     expect(calls).toHaveLength(2);
     expect(json(calls[1])).toHaveProperty("reasoning_effort", null);
+    const messages = json(calls[1]).messages as { role: string; content: string }[];
+    expect(messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("tasks.0.title: Write it in words") });
+  });
+
+  it("asks again when a number was miscopied, and leaves a blank if it stays wrong", async () => {
+    const plan = (account: string) => {
+      const [first] = demoProposal(NOW, ZONE).tasks;
+      return { summary: "A bill.", tasks: [{ ...first!, action: { ...first!.action, notes: `Account ${account}` } }] };
+    };
+    const right = network({ json: chat(JSON.stringify(plan("5520-112"))) }, { json: chat(JSON.stringify(plan("5520-118"))) });
+    expect(await propose(right.client, "My account is 5520-118", NOW, ZONE)).toEqual(plan("5520-118"));
+    expect(String(right.calls[1]!.body)).toContain("not in what the user gave you: 5520-112");
+
+    const wrong = network({ json: chat(JSON.stringify(plan("5520-112"))) });
+    expect(await propose(wrong.client, "My account is 5520-118", NOW, ZONE)).toEqual(plan("[5520-112 ?]"));
+    expect(wrong.calls).toHaveLength(2);
+
+    const cut = network({ json: chat(JSON.stringify(plan("5520-112"))) }, { status: 400, json: {} });
+    expect(await propose(cut.client, "My account is 5520-118", NOW, ZONE)).toEqual(plan("[5520-112 ?]"));
   });
 
   it("reads a plan wrapped in a code fence without a second request", async () => {
@@ -98,6 +119,18 @@ describe("Sarvam 105B", () => {
     const { client, calls } = network({ json: chat('{"tasks":[]}') });
     await expect(propose(client, "help", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
     expect(calls).toHaveLength(2);
+  });
+
+  it("logs which field was refused, and never what the user or the model wrote", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const plan = demoProposal(NOW, ZONE);
+    const { client } = network({ json: chat(JSON.stringify({ ...plan, summary: "private ".repeat(60) })) });
+    await expect(propose(client, "my secret", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
+    expect(log).toHaveBeenCalledTimes(2);
+    const logged = log.mock.calls.flat().join("\n");
+    expect(logged).toContain("summary: Too big");
+    expect(logged).not.toMatch(/private|secret/);
+    log.mockRestore();
   });
 });
 
@@ -115,6 +148,23 @@ describe("Sarvam 105B, read while it writes", () => {
     expect(json(calls[0])).toMatchObject({ stream: true, model: "sarvam-105b" });
     expect(seen).toContainEqual({ summary: proposal.summary, titles: [] });
     expect(seen.at(-1)).toEqual({ summary: proposal.summary, titles: proposal.tasks.map((task) => task.title) });
+  });
+
+  it("stops reading when the model writes nothing but blanks", async () => {
+    const proposal = demoProposal(NOW, ZONE);
+    let read = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        read += 1;
+        const content = read === 1 ? "{" : " ".repeat(20);
+        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`));
+        if (read > 500) controller.close();
+      },
+    });
+    const { client, calls } = network({ stream: endless }, { json: chat(JSON.stringify(proposal)) });
+    expect(await propose(client, "help", NOW, ZONE, () => undefined)).toEqual(proposal);
+    expect(calls).toHaveLength(2);
+    expect(read).toBeLessThan(20);
   });
 
   it("falls back to a plain request when the stream is cut", async () => {

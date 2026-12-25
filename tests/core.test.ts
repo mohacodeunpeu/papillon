@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import { findBlanks, RUN_STATES } from "@/lib/domain";
 import { demoProposal } from "@/lib/demo";
 import { buildIcs, parseIcs } from "@/lib/ics";
-import { buildPlan, proposalSchema, type Proposal } from "@/lib/planner";
+import {
+  ACTION_JSON_SCHEMAS,
+  buildPlan,
+  exampleAnswer,
+  parseAction,
+  proposalSchema,
+  rawActionSchema,
+  type Proposal,
+} from "@/lib/planner";
 import { priorityScore } from "@/lib/priority";
 import { canTransition } from "@/lib/state-machine";
 import { fromLocal, toLocal } from "@/lib/time";
@@ -56,7 +64,7 @@ describe("calendar files", () => {
 });
 
 describe("priority", () => {
-  const base = { urgency: 3, impact: 3, effortMinutes: 30, deadline: null, hasBlanks: false };
+  const base = { urgency: 3, impact: 3, effortMinutes: 30, deadline: null, waitsForUser: false };
   const today = "2026-12-26";
 
   it("favours impact, near deadlines, low effort and readiness", () => {
@@ -64,7 +72,7 @@ describe("priority", () => {
     expect(priorityScore({ ...base, impact: 5 }, today)).toBeGreaterThan(score);
     expect(priorityScore({ ...base, deadline: "2026-12-27" }, today)).toBeGreaterThan(score);
     expect(priorityScore({ ...base, effortMinutes: 120 }, today)).toBeLessThan(score);
-    expect(priorityScore({ ...base, hasBlanks: true }, today)).toBeLessThan(score);
+    expect(priorityScore({ ...base, waitsForUser: true }, today)).toBeLessThan(score);
   });
 });
 
@@ -78,7 +86,7 @@ describe("state machine", () => {
 describe("planning", () => {
   it("offers the interview block first in the demo", () => {
     const plan = buildPlan(proposalSchema.parse(demoProposal(NOW, PARIS)), NOW, PARIS);
-    expect(plan.downgraded).toBe(0);
+    expect(plan.downgraded).toEqual([]);
     expect(plan.tasks.map((task) => task.action.tool)).toEqual([
       "create_event",
       "write_document",
@@ -88,13 +96,54 @@ describe("planning", () => {
     expect(plan.tasks.every((task) => task.approvalRequired)).toBe(true);
   });
 
+  it("refuses a title without a single word", () => {
+    const proposal = demoProposal(NOW, PARIS);
+    const silent = { ...proposal, tasks: [{ ...proposal.tasks[0]!, title: "..." }] };
+    expect(proposalSchema.safeParse(silent).success).toBe(false);
+    expect(proposalSchema.safeParse(proposal).success).toBe(true);
+  });
+
+  it("ranks work PAPILLON can finish above a plain to-do", () => {
+    const [event, reply] = demoProposal(NOW, PARIS).tasks;
+    const same = { urgency: 3, impact: 3, effort_minutes: 10, deadline: "" };
+    const todo = { ...reply!, ...same, title: "A to-do", action: { ...reply!.action, tool: "create_task" as const, title: "x" } };
+    const plan = buildPlan({ summary: "x", tasks: [todo, { ...event!, ...same }] }, NOW, PARIS);
+    expect(plan.tasks.map((task) => task.action.tool)).toEqual(["create_event", "create_task"]);
+  });
+
+  it("leaves out a task that only sends another one, unless nothing else is left", () => {
+    const [event, reply] = demoProposal(NOW, PARIS).tasks;
+    const sending = { ...event!, kind: "sends_or_checks_another_task" as const };
+    const tools = (tasks: (typeof sending | typeof reply)[]) =>
+      buildPlan({ summary: "x", tasks: tasks.map((task) => task!) }, NOW, PARIS).tasks.map(({ action }) => action.tool);
+    expect(tools([sending, reply])).toEqual(["draft_reply"]);
+    expect(tools([sending])).toEqual(["create_event"]);
+  });
+
+  it("shows the model an example that passes every check", () => {
+    const plan = buildPlan(proposalSchema.parse(exampleAnswer(NOW, PARIS)), NOW, PARIS);
+    expect(plan.downgraded).toEqual([]);
+    expect(plan.tasks.map((task) => task.action.tool).sort()).toEqual(["create_event", "draft_reply"]);
+  });
+
+  it("asks the model only for the fields its tool uses", () => {
+    for (const [tool, schema] of Object.entries(ACTION_JSON_SCHEMAS)) {
+      const fields = Object.keys(schema.properties as object);
+      expect(schema.required).toEqual(fields);
+      const filled = Object.fromEntries(
+        fields.map((field) => [field, { tool, start_local: "2027-01-04T10:00", duration_minutes: 10 }[field] ?? "x"]),
+      );
+      expect(parseAction(rawActionSchema.parse(filled), "", NOW, PARIS)).toMatchObject({ tool });
+    }
+  });
+
   it("turns an unusable event into a plain task and drops a past deadline", () => {
     const proposal: Proposal = demoProposal(NOW, PARIS);
     const first = proposal.tasks[0]!;
     first.action.start_local = "2020-01-01T10:00";
     first.deadline = "2020-01-01";
     const plan = buildPlan({ ...proposal, tasks: [first] }, NOW, PARIS);
-    expect(plan.downgraded).toBe(1);
+    expect(plan.downgraded).toEqual(["create_event: Pick a start time in the future."]);
     expect(plan.tasks[0]).toMatchObject({ deadline: null, action: { tool: "create_task" } });
   });
 

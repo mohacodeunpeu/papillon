@@ -5,7 +5,8 @@ export interface PriorityInput {
   impact: number;
   effortMinutes: number;
   deadline: string | null;
-  hasBlanks: boolean;
+  /** The user has to act before this counts: blanks to fill, or only a saved to-do. */
+  waitsForUser: boolean;
 }
 
 /**
@@ -14,7 +15,7 @@ export interface PriorityInput {
  *
  *   value = mean(urgency, impact) / 5     a near deadline raises urgency
  *   ease  = 60 / (60 + effort)            an hour of effort halves the score
- *   ready = 0.75 when the user still has blanks to fill, otherwise 1
+ *   ready = 0.75 when the user still has blanks to fill or gets only a to-do, otherwise 1
  */
 export function priorityScore(input: PriorityInput, today: string): number {
   let urgency = input.urgency;
@@ -26,6 +27,6 @@ export function priorityScore(input: PriorityInput, today: string): number {
   }
   const value = (urgency + input.impact) / 10;
   const ease = 60 / (60 + input.effortMinutes);
-  const ready = input.hasBlanks ? 0.75 : 1;
+  const ready = input.waitsForUser ? 0.75 : 1;
   return Math.round(value * ease * ready * 100);
 }
