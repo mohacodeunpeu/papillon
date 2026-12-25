@@ -88,7 +88,7 @@ describe("Sarvam 105B", () => {
     expect(calls).toHaveLength(2);
     expect(json(calls[1])).toHaveProperty("reasoning_effort", null);
     const messages = json(calls[1]).messages as { role: string; content: string }[];
-    expect(messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("tasks.0.title too_small") });
+    expect(messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("tasks.0.title: Write it in words") });
   });
 
   it("asks again when a number was miscopied, and leaves a blank if it stays wrong", async () => {
@@ -139,7 +139,7 @@ describe("Sarvam 105B", () => {
     await expect(propose(client, "my secret", NOW, ZONE, "en-IN")).rejects.toMatchObject({ code: "bad_response" });
     expect(log).toHaveBeenCalledTimes(2);
     const logged = log.mock.calls.flat().join("\n");
-    expect(logged).toContain("summary too_big, finish=stop");
+    expect(logged).toContain("summary: Too big");
     expect(logged).not.toMatch(/private|secret/);
     log.mockRestore();
   });
