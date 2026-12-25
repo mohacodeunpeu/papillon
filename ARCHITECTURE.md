@@ -23,13 +23,16 @@ flowchart LR
 
 Sarvam 105B estimates urgency, impact and effort and prepares the action. It cannot execute anything.
 
-1. `planner.ts` validates the proposal with Zod. An event with an impossible or past date becomes a plain task.
-2. `priority.ts` ranks tasks with a fixed formula, so the same estimates always give the same first move.
-3. `authorize` in `engine/engine.ts` re-checks the values the user approved: same tool, valid fields, future date, no `[blanks]`.
-4. `engine/executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
-5. A receipt exists only if every check passed. The spoken report is built from the receipt, not written by the model.
+1. `planner.ts` gives the model one strict JSON schema per tool and validates the answer with Zod. An event with an impossible or past date becomes a plain task.
+2. `facts.ts` compares every number and email address in the plan with the user's words and document. One that is in neither becomes a `[blank]`.
+3. `priority.ts` ranks tasks with a fixed formula, so the same estimates always give the same first move.
+4. `authorize` in `engine/engine.ts` re-checks the values the user approved: same tool, valid fields, future date, no `[blanks]`.
+5. `engine/executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
+6. A receipt exists only if every check passed. The spoken report is built from the receipt, not written by the model.
 
-The plan is read token by token, so each task shows up as soon as its title is complete. If the stream is cut or its JSON is not valid, one plain request replaces it. Only the validated plan is ever stored.
+The plan is read token by token, so each task shows up as soon as its title is complete. If the stream is cut, or code finds a problem in the answer, one plain request follows that names the problem. A stream that turns into nothing but blanks is stopped early. Only a validated plan is ever stored.
+
+The number check exists because of a real run: the model copied account 5520-118 as 5520-112, and the letter looked perfect.
 
 ## Text from a photo is data
 
@@ -45,7 +48,7 @@ A misheard yes is the worst mistake this product can make, so a spoken answer pa
 2. Any hesitant word, such as "but", "wait" or "if", blocks the approval whatever the model says. The list covers English, Hindi, and Hindi written in Latin letters.
 3. The approved values go through the same `authorize` check as the button.
 
-"Make it 6 pm" is a change, never an approval. Sarvam 105B edits the action, the screen shows it, and PAPILLON asks again. The receipt keeps the words that approved the action and the probability.
+"Make it 6 pm" is a change, never an approval. Sarvam 105B returns only the fields that change, the screen shows the result, and PAPILLON asks again. The receipt keeps the words that approved the action and the probability.
 
 In Hindi, a yes has to hold twice. Mayura translates the answer, Prism reads both versions, and a hesitant word in either one blocks the approval. Prism's own documentation reports that far fewer Indian-language answers reach 90% than English ones, so the translation helps it decide without lowering the bar. If the translation fails, nothing is executed.
 
@@ -108,6 +111,7 @@ Contracts read from docs.sarvam.ai on 24 December 2026.
 | Speech to text | `saaras:v4` | `POST /speech-to-text` | 30 s per file, `en-IN` |
 | Photos and PDFs | Document AI | `POST /doc-ai/v1/job/parse`, then status and results | 3 pages, polled every 1.5 s for up to 50 s |
 | Planning | `sarvam-105b` | `POST /v2/chat/completions` | 4,096 output tokens, low reasoning, streamed |
+| Spoken changes | `sarvam-105b` | `POST /v2/chat/completions` | 2,048 output tokens, no reasoning |
 | Spoken answers | `sarvam-prism` | `POST /v2/systemone` | One choice question |
 | Speech | `bulbul:v4-flash` | `POST /text-to-speech` | 2,500 characters, `en-IN` |
 

@@ -558,7 +558,7 @@ export async function answer(options: {
   words: string;
   site?: string;
   decide: (words: string, action: Action, language: LanguageCode) => Promise<Decision>;
-  revise: (words: string, action: Action, timeZone: string) => Promise<Action>;
+  revise: (words: string, action: Action, timeZone: string, english?: string) => Promise<Action>;
   now?: () => Date;
 }): Promise<AnswerResult> {
   const { store, sessionId, runId, taskId, words } = options;
@@ -588,7 +588,7 @@ export async function answer(options: {
     case "skip":
       return { kind: "skipped", run: await skip(store, sessionId, runId, taskId) };
     case "change":
-      return { kind: "changed", action: await options.revise(words, shown.data, run.timeZone) };
+      return { kind: "changed", action: await options.revise(words, shown.data, run.timeZone, english) };
     case "unclear":
       return { kind: "unclear" };
   }

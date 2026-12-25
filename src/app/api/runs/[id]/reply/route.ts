@@ -44,12 +44,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         await reserve(store, sessionId, "decision", estimate.decision(size + (english?.length ?? 0)));
         return decide(client, words, action, english);
       },
-      revise: async (words, action, timeZone) => {
+      revise: async (words, action, timeZone, english) => {
         const now = new Date();
-        const input = revisionPrompt(now, timeZone).length + size;
+        const input = revisionPrompt(now, timeZone).length + size + (english?.length ?? 0);
         // Doubled because an edit that changes nothing is asked for once more.
         await reserve(store, sessionId, "chat", 2 * estimate.chat(input, MAX_REVISION_TOKENS));
-        return revise(client, action, words, now, timeZone);
+        return revise(client, action, words, now, timeZone, english);
       },
     });
     return NextResponse.json(result);
