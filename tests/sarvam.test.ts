@@ -99,6 +99,18 @@ describe("Sarvam 105B", () => {
     await expect(propose(client, "help", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
     expect(calls).toHaveLength(2);
   });
+
+  it("logs which field was refused, and never what the user or the model wrote", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const plan = demoProposal(NOW, ZONE);
+    const { client } = network({ json: chat(JSON.stringify({ ...plan, summary: "private ".repeat(60) })) });
+    await expect(propose(client, "my secret", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
+    expect(log).toHaveBeenCalledTimes(2);
+    const logged = log.mock.calls.flat().join("\n");
+    expect(logged).toContain("summary too_big, finish=stop");
+    expect(logged).not.toMatch(/private|secret/);
+    log.mockRestore();
+  });
 });
 
 describe("Sarvam 105B, read while it writes", () => {
