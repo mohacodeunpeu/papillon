@@ -16,6 +16,8 @@ export interface Language {
   name: string;
   /** The name its speakers use. */
   label: string;
+  /** Unicode name of its script. */
+  script: "Latin" | "Devanagari" | "Bengali" | "Telugu" | "Tamil";
   /** Value for the HTML lang attribute. */
   html: string;
   /** A date and time the way people say it, for the voice. */
@@ -63,6 +65,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
   "en-IN": {
     name: "English",
     label: "English",
+    script: "Latin",
     html: "en",
     when: describeLocal,
     writing: "Write in English.",
@@ -91,6 +94,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
   "hi-IN": {
     name: "Hindi",
     label: "हिन्दी",
+    script: "Devanagari",
     html: "hi",
     when: hindiWhen,
     writing:
@@ -147,4 +151,11 @@ export function matchLanguage(preferred: readonly string[]): LanguageCode {
 /** Reads the language from a form. Anything unknown is a client bug, so it falls back instead of failing. */
 export function readLanguage(value: unknown): LanguageCode {
   return LANGUAGE_CODES.find((code) => code === value) ?? DEFAULT_LANGUAGE;
+}
+
+/** Whether a text is in the script of the language. Names and addresses may stay in Latin letters. */
+export function isWrittenIn(language: LanguageCode, text: string): boolean {
+  const script = new RegExp(`\\p{Script=${LANGUAGES[language].script}}`, "u");
+  const letters = text.match(/\p{L}/gu) ?? [];
+  return letters.filter((letter) => script.test(letter)).length >= 0.6 * letters.length;
 }
