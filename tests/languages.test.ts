@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import type { Action, Run } from "@/lib/domain";
-import { answer, approve, spokenText, startRun } from "@/lib/engine/engine";
+import { answer, approve, begin, openWork, spokenText, startRun } from "@/lib/engine/engine";
 import { buildIcs, parseIcs } from "@/lib/ics";
 import { LANGUAGE_CODES, LANGUAGES, matchLanguage, readLanguage } from "@/lib/languages";
 import { plannerPrompt } from "@/lib/planner";
@@ -216,6 +216,17 @@ describe("a whole Hindi journey", () => {
     expect(LANGUAGES["hi-IN"].when("2026-12-28T12:00")).toContain("दोपहर 12 बजे");
     expect(LANGUAGES["hi-IN"].when("2026-12-28T09:30")).toContain("सुबह 9:30 बजे");
     expect(report).toContain("45 मिनट");
+  });
+
+  it("comes back in Hindi when the time of the block arrives", async () => {
+    run = await start({ tool: "create_event", title: "तैयारी", start_local: "2026-12-28T18:00", duration_minutes: 45, notes: "" });
+    const taskId = run.currentTaskId!;
+    run = await approve({ store, sessionId: "a", runId: run.id, taskId, action: run.tasks[0]!.action, now: () => NOW });
+    const sixPm = new Date("2026-12-28T12:30:00Z");
+    expect(openWork(await store.listRuns("a"), sixPm).soon[0]).toMatchObject({ language: "hi-IN", title: "तैयारी" });
+    const sprint = await begin({ store, sessionId: "a", runId: run.id, taskId, now: () => sixPm });
+    expect(sprint.language).toBe("hi-IN");
+    expect(spokenText(sprint)).toBe("आपका पहला कदम: तैयारी। यह समय आपने इसी काम के लिए रखा था। क्या हम शुरू करें?");
   });
 });
 

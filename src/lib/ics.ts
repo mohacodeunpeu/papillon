@@ -5,6 +5,8 @@ export interface CalendarEvent {
   start: Date;
   end: Date;
   stamp: Date;
+  /** Where a tap on the entry leads: back to PAPILLON, which opens the work when it is time. */
+  url?: string;
 }
 
 const stampOf = (date: Date) => date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -52,11 +54,17 @@ export function buildIcs(event: CalendarEvent): string {
       `DTSTART:${stampOf(event.start)}`,
       `DTEND:${stampOf(event.end)}`,
       `SUMMARY:${escapeText(event.title)}`,
+      ...(event.url ? [`URL:${event.url}`] : []),
       ...(event.notes ? [`DESCRIPTION:${escapeText(event.notes)}`] : []),
       "BEGIN:VALARM",
       "ACTION:DISPLAY",
       `DESCRIPTION:${escapeText(event.title)}`,
       "TRIGGER:-PT10M",
+      "END:VALARM",
+      "BEGIN:VALARM",
+      "ACTION:DISPLAY",
+      `DESCRIPTION:${escapeText(event.title)}`,
+      "TRIGGER:PT0S",
       "END:VALARM",
       "END:VEVENT",
       "END:VCALENDAR",
@@ -97,5 +105,6 @@ export function parseIcs(ics: string): Omit<CalendarEvent, "stamp"> | null {
     notes: unescapeText(fields.get("DESCRIPTION") ?? ""),
     start,
     end: finish,
+    ...(fields.has("URL") && { url: fields.get("URL") }),
   };
 }

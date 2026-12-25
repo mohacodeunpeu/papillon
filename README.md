@@ -8,6 +8,8 @@ Say what is weighing on you, or photograph it. PAPILLON picks one action, prepar
 
 Built for the Stop Procrastinating track of the Sarvam Year-End Hackathon 2026.
 
+Try it: https://papillon-kappa.vercel.app. Judges can start with [one page made for them](docs/JUDGES.md).
+
 | Your first move, ready to approve | The receipt, after the result was read back |
 | --- | --- |
 | ![A calendar page with the prepared block](docs/screens/first-move.jpg) | ![An action receipt with five checks](docs/screens/receipt.jpg) |
@@ -35,7 +37,9 @@ These screens come from the guided demo: a scripted plan, real actions.
 
 In voice mode the next move is presented by itself. It still needs its own yes.
 
-Nothing prepared is lost. Unfinished moves wait on the home page, and once the time of a calendar block has passed, PAPILLON asks whether it happened. If it did not, the same block comes back on a new day.
+A calendar block is a promise, so PAPILLON is there when its time comes. The entry in your calendar leads back to it, and it opens on that work: one tap starts the sprint, with the agenda you approved. A tab that stayed open rings and changes by itself. The receipt of the sprint closes the block.
+
+Nothing prepared is lost. Unfinished moves wait on the home page. If the time of a block has passed, PAPILLON asks whether it happened. If it did not, the same block comes back on a new day.
 
 Finished work opens in your own apps with everything filled in: Google Calendar, Gmail, WhatsApp, any email or calendar app, or a PDF. PAPILLON never sends messages and never touches your accounts. You press send.
 

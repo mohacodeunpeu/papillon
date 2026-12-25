@@ -4,7 +4,8 @@ Draft. The official format will be published on Discord.
 
 - **Project**: PAPILLON
 - **Track**: Stop Procrastinating
-- **Live link**: to add
+- **Live link**: https://papillon-kappa.vercel.app
+- **Page for the judges**: [docs/JUDGES.md](docs/JUDGES.md)
 - **Video**: to add
 - **Sarvam products**: Saaras v4, Document AI, Sarvam 105B, Sarvam Prism, Bulbul v4 Flash
 

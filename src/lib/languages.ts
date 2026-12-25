@@ -39,6 +39,8 @@ export interface Language {
   };
   /** Why a block that did not happen comes back. */
   movedReason: string;
+  /** Why a block is offered as a sprint when its time comes. */
+  timeReason: string;
   /** What to answer when PAPILLON asks. */
   answers: string;
   examples: readonly (readonly [label: string, words: string])[];
@@ -78,6 +80,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
       result: null,
     },
     movedReason: "It did not happen last time. Same block, new day.",
+    timeReason: "This is the time you set aside for it.",
     answers: "Say “yes, do it”, “not this one” or “make it 6 pm”",
     examples: [
       ["Interview and emails", "I'm overwhelmed. I have an interview next week, three important emails to answer, and a project to finish."],
@@ -119,6 +122,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
       },
     },
     movedReason: "पिछली बार यह नहीं हो पाया। वही काम, नया दिन।",
+    timeReason: "यह समय आपने इसी काम के लिए रखा था।",
     answers: "Say “हाँ, कर दो”, “यह नहीं” or “शाम छह बजे कर दो”",
     examples: [
       ["इंटरव्यू और ईमेल", "मैं बहुत परेशान हूँ। अगले हफ़्ते मेरा इंटरव्यू है, तीन ज़रूरी ईमेल का जवाब देना है और एक प्रोजेक्ट पूरा करना है।"],
