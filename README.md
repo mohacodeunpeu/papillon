@@ -8,6 +8,14 @@ Say what is weighing on you, or photograph it. PAPILLON picks one action, prepar
 
 Built for the Stop Procrastinating track of the Sarvam Year-End Hackathon 2026.
 
+| Your first move, ready to approve | The receipt, after the result was read back |
+| --- | --- |
+| ![A calendar page with the prepared block](docs/screens/first-move.jpg) | ![An action receipt with five checks](docs/screens/receipt.jpg) |
+| **A reply that asks only for what it cannot know** | **A focus sprint for work only you can do** |
+| ![A letter with three blanks to fill in](docs/screens/reply.jpg) | ![A five-minute sprint with its first steps](docs/screens/sprint.jpg) |
+
+These screens come from the guided demo: a scripted plan, real actions.
+
 ## How it works
 
 1. You talk for up to 28 seconds, type, or add a photo, a screenshot or a short PDF: a bill, a letter, an exam notice.
@@ -57,6 +65,16 @@ The sample bill on the home page is invented, for trying the photo reading witho
 Without a key, the guided demo still works. It uses a fixed sample plan, is labelled as demo data and makes no Sarvam call.
 
 Microphone access needs `localhost` or HTTPS.
+
+## Put it online
+
+Set up for Vercel.
+
+1. Import the repository at [vercel.com/new](https://vercel.com/new) and add `SARVAM_API_KEY` as an environment variable.
+2. In the project's Storage tab, add Supabase or Neon. PAPILLON reads the `DATABASE_URL` or `POSTGRES_URL` that they set, and creates its own tables.
+3. Redeploy, because a running deployment does not see new variables.
+
+Functions run in Mumbai (`vercel.json`), so choose a database region close to it. Spending stops at `SARVAM_DAILY_BUDGET_INR`, 60 rupees a day by default.
 
 ## Check it
 

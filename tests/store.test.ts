@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import type { Run } from "@/lib/domain";
 import { approve, startRun } from "@/lib/server/engine";
-import { PostgresStore } from "@/lib/server/postgres-store";
+import { databaseUrl, PostgresStore } from "@/lib/server/postgres-store";
 import { SqliteStore } from "@/lib/server/sqlite-store";
 import type { Store } from "@/lib/server/store";
 
@@ -78,5 +78,38 @@ describe.each([
     expect(a.filter(Boolean)).toHaveLength(3);
     const b = await Promise.all(Array.from({ length: 6 }, () => spend("b")));
     expect(b.filter(Boolean)).toHaveLength(2);
+  });
+});
+
+describe("Postgres setup", () => {
+  it("survives another instance creating the same tables at the same moment", async () => {
+    const database = new PGlite();
+    let clashes = 2;
+    const store = new PostgresStore(async (sql, params) => {
+      if (sql.startsWith("CREATE") && clashes-- > 0) throw Object.assign(new Error("duplicate"), { code: "23505" });
+      return (await database.query<Record<string, unknown>>(sql, params)).rows;
+    });
+    expect(await store.listTasks("a")).toEqual([]);
+  });
+
+  it("does not hide other failures, and tries again on the next request", async () => {
+    const database = new PGlite();
+    let down = true;
+    const store = new PostgresStore(async (sql, params) => {
+      if (down) throw Object.assign(new Error("refused"), { code: "28P01" });
+      return (await database.query<Record<string, unknown>>(sql, params)).rows;
+    });
+    await expect(store.listTasks("a")).rejects.toThrow("refused");
+    down = false;
+    expect(await store.listTasks("a")).toEqual([]);
+  });
+
+  it("finds the address under the names that hosting add-ons use", () => {
+    expect(databaseUrl({})).toBeNull();
+    expect(databaseUrl({ DATABASE_URL: " postgres://a/b?sslmode=require " })).toBe("postgres://a/b?sslmode=require");
+    expect(databaseUrl({ DATABASE_URL: "", POSTGRES_URL: "postgres://a/b?sslmode=require&supa=base-pooler.x" })).toBe(
+      "postgres://a/b?sslmode=require",
+    );
+    expect(databaseUrl({ POSTGRES_URL: "postgres://a/b?supa=base-pooler.x" })).toBe("postgres://a/b");
   });
 });

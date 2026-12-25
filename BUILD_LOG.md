@@ -30,3 +30,26 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 
 - No call to the real Sarvam API yet. Everything that involves Sarvam is tested against a stubbed network only
 - No public deployment yet
+
+## Day 2: 25 December 2026
+
+**Built**
+
+- Hosting path for Vercel: Mumbai region, and database addresses as the Neon and Supabase add-ons write them
+- README with screens of the guided demo and steps to put the app online
+
+**Checked**
+
+- First test against a real Postgres 16 server instead of the in-memory one, with two production servers sharing it
+- Guided demo (desktop) and photo journey driven in Chrome on that setup, the second with a stubbed Sarvam network
+- "Did it happen?" driven in Chrome at 375 px for the first time: a block set in the past, moved to a new day, approved again, then confirmed
+
+**Found and fixed**
+
+- Two servers that started on an empty database both tried to create the tables, and 8 of the first 16 requests failed. After the fix, 16 of 16 succeed
+- The address that Supabase's Vercel add-on provides carries a `supa` marker that Postgres refuses
+
+**Not done**
+
+- No call to the real Sarvam API yet
+- No public deployment yet
