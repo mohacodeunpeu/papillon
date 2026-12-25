@@ -43,6 +43,9 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - Hindi in the whole journey: hearing, planning, speaking, and a spoken yes that is translated and checked a second time
 - PAPILLON comes back at the promised time: the calendar entry leads to the work, one tap starts it as a sprint, and the sprint's receipt closes the block
 - Supabase database in Mumbai, connected to the public site
+- Sarvam key added on the server in the evening. The public site runs in real mode
+- Number check: a number or an address that the user never gave becomes a blank, and a blank blocks approval
+- The daily budget now counts what a plan really cost. Before, it kept the worst case, so a day of tests used up most of what visitors could use
 
 **Checked**
 
@@ -53,6 +56,7 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - The return at the promised time driven in Chrome at 1280 px and 375 px with a fast clock: receipt left open, ring at the start, sprint, receipt, no more question
 - Then once on the real clock: a block set about a minute ahead opened in the tab at its start
 - "Did it happen?" driven in Chrome at 375 px for the first time: a block set in the past, moved to a new day, approved again, then confirmed
+- First calls to the real Sarvam API at 18:33. The bill was read, the plan was refused. After the fixes, a full journey passed 10 steps of 10 on the public site at 19:12: `docs/LIVE_CHECK.md`
 
 **Found and fixed**
 
@@ -63,6 +67,15 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - The start time of a block only accepted multiples of five minutes, so a time such as 18:07 could not be approved
 - A plan wrapped in a code fence cost a second request, a refused request left no reason in the log, and a suspended audio context on an iPhone could have ended a recording as silence
 
+**Found with the real model, and fixed**
+
+- With one schema for all tools, Sarvam 105B left required fields empty or never closed its JSON. Now each tool has its own schema
+- It copied account 5520-118 as 5520-112 in a letter that looked perfect. This is why the number check exists
+- It added tasks such as "send the letter", which only repeat a draft that is already there. Asking it not to was not enough, so code leaves them out
+- "Make the subject shorter" came back with the same subject. An unchanged edit is now asked for once more
+
 **Not done**
 
-- No call to the real Sarvam API yet, so `check:site` has run against a stubbed network only
+- No test with a real voice or on a real iPhone
+- Benchmark on the public site
+- Indian languages stay on their own branches until each one passes with the real API

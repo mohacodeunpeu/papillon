@@ -1,5 +1,5 @@
 import type { Run, SavedTask, ToolName } from "../domain";
-import type { ServerStore, StoredArtifact, StoredRun } from "../engine/store";
+import type { ServerStore, Spend, SpendCaps, StoredArtifact, StoredRun } from "../engine/store";
 
 type Row = Record<string, unknown>;
 export type Query = (sql: string, params?: unknown[]) => Promise<Row[]>;
@@ -192,22 +192,20 @@ export class PostgresStore implements ServerStore {
     return rows.length === 1;
   }
 
-  async reserveSpend(request: {
-    sessionId: string;
-    inr: number;
-    dailyLimit: number;
-    sessionLimit: number;
-  }): Promise<boolean> {
-    const day = new Date().toISOString().slice(0, 10);
-    const session = `session:${request.sessionId}`;
-    if (!(await this.add(day, session, request.inr, request.sessionLimit))) return false;
-    if (await this.add(day, "all", request.inr, request.dailyLimit)) return true;
-    await this.query("UPDATE papillon.spend SET inr = inr - $1 WHERE day = $2 AND scope = $3", [
-      request.inr,
-      day,
-      session,
-    ]);
+  async reserveSpend({ day, sessionId, inr, dailyLimit, sessionLimit }: Spend & SpendCaps): Promise<boolean> {
+    const session = `session:${sessionId}`;
+    if (!(await this.add(day, session, inr, sessionLimit))) return false;
+    if (await this.add(day, "all", inr, dailyLimit)) return true;
+    await this.query("UPDATE papillon.spend SET inr = inr - $1 WHERE day = $2 AND scope = $3", [inr, day, session]);
     return false;
+  }
+
+  async releaseSpend({ day, sessionId, inr }: Spend): Promise<void> {
+    await this.query("UPDATE papillon.spend SET inr = inr - $1 WHERE day = $2 AND scope IN ('all', $3)", [
+      inr,
+      day,
+      `session:${sessionId}`,
+    ]);
   }
 
   /** Spend rows stay, because deleting them would let a visitor reset the budget. */
