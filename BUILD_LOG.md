@@ -40,12 +40,16 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - First deployment on Vercel. The page opens; the app itself waits for its key and its database
 - The guided demo now runs the same engine inside the browser. It needs no key, no database and no connection
 - `npm run check:site`, which walks a deployed site as a visitor would: photo, plan, spoken question, hesitant answer, spoken change, spoken yes, receipt, erase
+- PAPILLON comes back at the promised time: the calendar entry leads to the work, one tap starts it as a sprint, and the sprint's receipt closes the block
+- Supabase database in Mumbai, connected to the public site
 
 **Checked**
 
 - First test against a real Postgres 16 server instead of the in-memory one, with two production servers sharing it
 - Guided demo (desktop) and photo journey driven in Chrome on that setup, the second with a stubbed Sarvam network
 - Guided demo driven in Chrome at 1280 px and 375 px on a server with no key and no database, then once more with the network cut after loading
+- The return at the promised time driven in Chrome at 1280 px and 375 px with a fast clock: receipt left open, ring at the start, sprint, receipt, no more question
+- Then once on the real clock: a block set about a minute ahead opened in the tab at its start
 - "Did it happen?" driven in Chrome at 375 px for the first time: a block set in the past, moved to a new day, approved again, then confirmed
 
 **Found and fixed**
@@ -53,6 +57,7 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - Two servers that started on an empty database both tried to create the tables, and 8 of the first 16 requests failed. After the fix, 16 of 16 succeed
 - The address that Supabase's Vercel add-on provides carries a `supa` marker that Postgres refuses
 - A site without a database answered "Something broke on our side". It now says what is missing
+- The start time of a block only accepted multiples of five minutes, so a time such as 18:07 could not be approved
 - A plan wrapped in a code fence cost a second request, a refused request left no reason in the log, and a suspended audio context on an iPhone could have ended a recording as silence
 
 **Not done**

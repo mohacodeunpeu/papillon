@@ -47,6 +47,13 @@ export async function sessionFor(request: Request): Promise<string> {
   return id;
 }
 
+/** The address the visitor is using, which is also where their cookie works. */
+export function siteOf(request: Request): string {
+  const url = new URL(request.url);
+  const protocol = request.headers.get("x-forwarded-proto")?.split(",")[0] ?? url.protocol.slice(0, -1);
+  return `${protocol}://${request.headers.get("host") ?? url.host}/`;
+}
+
 export async function readJson(request: Request): Promise<unknown> {
   const body = await request.text();
   if (body.length > 20_000) throw new EngineError("That is too long.", 413);

@@ -9,6 +9,7 @@ import { Composer, type Attachment } from "./composer";
 import { FocusSprint } from "./focus-sprint";
 import { LandingStory } from "./landing-story";
 import { Move } from "./move";
+import { OnTime, ring, useOnTime, type Soon } from "./on-time";
 import { OpenWork } from "./open-work";
 import { PlanReveal } from "./plan-reveal";
 import { ReceiptCard } from "./receipt-card";
@@ -36,6 +37,8 @@ const FORM: Record<RunState, number> = {
   FAILED: 0.15,
 };
 
+const NOTHING_SOON: Soon[] = [];
+
 type Pending = "transcribing" | "planning" | "acting" | null;
 
 export function Studio() {
@@ -52,6 +55,8 @@ export function Studio() {
   const [speaking, setSpeaking] = useState(false);
   /** The task PAPILLON has just finished asking about, so the microphone can open for the answer. */
   const [asked, setAsked] = useState<string | null>(null);
+  /** A block the user does not want to start now. It is asked about again once its time has passed. */
+  const [passed, setPassed] = useState<string | null>(null);
   const voice = useRef(false);
   const player = useRef<HTMLAudioElement | null>(null);
   /** After a spoken report, the next move is presented without a tap. It still needs its own yes. */
@@ -84,6 +89,8 @@ export function Studio() {
       player.current?.pause();
     };
   }, []);
+
+  const refresh = useCallback(() => void api.state().then(setState).catch(() => undefined), []);
 
   const hush = useCallback(() => {
     if (player.current) {
@@ -131,12 +138,14 @@ export function Studio() {
       setRun(result);
       if (result.state === "REPORT") {
         burstStage();
+        // The result can be a calendar block, and this tab may still be open when its time comes.
+        refresh();
         if (!voice.current) chime(VERIFIED);
       }
       window.scrollTo(0, 0);
       if (voice.current && result.mode === "live" && result.state !== "FAILED") void say(result);
     },
-    [say],
+    [refresh, say],
   );
 
   const onSpokenAnswer = useCallback(
@@ -214,8 +223,19 @@ export function Studio() {
     setRun(null);
     setError("");
     window.scrollTo(0, 0);
-    api.state().then(setState).catch(() => undefined);
+    refresh();
   };
+
+  const onTime = useOnTime(
+    state?.soon ?? NOTHING_SOON,
+    () => {
+      ring();
+      // A finished receipt makes room for the work. Anything unfinished stays on screen.
+      if (run?.state === "REPORT" && pending === null) goHome();
+    },
+    refresh,
+  );
+  const waiting = onTime && onTime.block.taskId !== passed ? onTime : null;
 
   const startDemo = async () => {
     setHeard("");
@@ -399,7 +419,15 @@ export function Studio() {
           form={recorder.recording ? 0.12 : pending ? 0.3 : 1}
           className="h-[34svh] min-h-56 w-full sm:h-[42svh]"
         />
-        {quiet ? (
+        {quiet && waiting ? (
+          <OnTime
+            block={waiting.block}
+            early={waiting.early}
+            busy={pending !== null}
+            onStart={() => void work("acting", () => api.startOnTime(waiting.block.runId, waiting.block.taskId))}
+            onLater={() => setPassed(waiting.block.taskId)}
+          />
+        ) : quiet ? (
           <>
             <h1 className="text-5xl font-extrabold leading-[0.95] tracking-tight sm:text-7xl lg:text-[5.5rem]">
               Don’t just plan it. <span className="text-morpho">Do it.</span>
