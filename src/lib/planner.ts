@@ -22,7 +22,6 @@ export type RawAction = z.infer<typeof rawActionSchema>;
 /** A line for the user needs words. A real run once came back with "..." as its title. */
 const words = (max: number) => z.string().trim().regex(/\p{L}/u, "Write it in words").max(max);
 
-/** The model labels a task that only sends or checks another one, and `buildPlan` leaves it out. */
 const KINDS = ["new_work", "sends_or_checks_another_task"] as const;
 
 /** What the model returns. */
@@ -335,11 +334,26 @@ export interface BuiltPlan {
   downgraded: string[];
 }
 
+/**
+ * True for a task that adds nothing to a draft in the same plan, such as "open the email and send it".
+ * The model is asked to label them and missed three in real runs, in English, Hindi and Marathi.
+ * All three named the draft's address, which gives such a task away in any language.
+ */
+function onlySends({ kind, action }: Proposal["tasks"][number], plan: Proposal): boolean {
+  if (kind === "sends_or_checks_another_task") return true;
+  if (action.tool === "draft_reply" || action.tool === "write_document") return false;
+  const text = `${action.title} ${action.notes}`.toLowerCase();
+  return plan.tasks.some(({ action: draft }) => {
+    const address = draft.to.trim().toLowerCase();
+    return draft.tool === "draft_reply" && address.includes("@") && text.includes(address);
+  });
+}
+
 export function buildPlan(proposal: Proposal, now: Date, timeZone: string): BuiltPlan {
   const today = toLocal(now, timeZone).slice(0, 10);
   const downgraded: string[] = [];
 
-  const newWork = proposal.tasks.filter(({ kind }) => kind !== "sends_or_checks_another_task");
+  const newWork = proposal.tasks.filter((task) => !onlySends(task, proposal));
   const tasks = (newWork.length > 0 ? newWork : proposal.tasks).map((raw): Task => {
     const built = toAction(raw, now, timeZone);
     if (built.problem) downgraded.push(built.problem);
