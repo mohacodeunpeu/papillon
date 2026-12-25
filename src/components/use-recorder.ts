@@ -59,6 +59,8 @@ export function useRecorder(
       const mimeType = TYPES.find((type) => MediaRecorder.isTypeSupported(type));
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
       const context = new AudioContext();
+      // Safari can open it suspended. The level then reads zero, which is not the same as silence.
+      void context.resume().catch(() => {});
       const analyser = context.createAnalyser();
       analyser.fftSize = 512;
       context.createMediaStreamSource(stream).connect(analyser);
@@ -78,7 +80,7 @@ export function useRecorder(
         setSeconds(Math.floor(elapsed));
         if (loudness > SPEECH_LEVEL) lastSpeech = elapsed;
         const paused = lastSpeech !== null && elapsed - lastSpeech > PAUSE_SECONDS;
-        const silent = lastSpeech === null && elapsed > NO_SPEECH_SECONDS;
+        const silent = context.state === "running" && lastSpeech === null && elapsed > NO_SPEECH_SECONDS;
         if (elapsed >= MAX_SECONDS || (stopOnSilence && paused)) finish(true);
         else if (stopOnSilence && silent) finish(false);
         else active.frame = requestAnimationFrame(tick);

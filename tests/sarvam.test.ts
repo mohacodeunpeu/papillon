@@ -87,6 +87,13 @@ describe("Sarvam 105B", () => {
     expect(json(calls[1])).toHaveProperty("reasoning_effort", null);
   });
 
+  it("reads a plan wrapped in a code fence without a second request", async () => {
+    const proposal = demoProposal(NOW, ZONE);
+    const { client, calls } = network({ json: chat("```json\n" + JSON.stringify(proposal) + "\n```") });
+    expect(await propose(client, "help", NOW, ZONE)).toEqual(proposal);
+    expect(calls).toHaveLength(1);
+  });
+
   it("gives up after two unusable answers", async () => {
     const { client, calls } = network({ json: chat('{"tasks":[]}') });
     await expect(propose(client, "help", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
@@ -234,6 +241,13 @@ describe("API errors", () => {
     const failure = await speak(client, "Hi").catch((error: unknown) => error);
     expect(failure).toMatchObject({ code });
     expect((failure as Error).message).not.toContain("internal detail");
+  });
+
+  it("keeps Sarvam's reason for the server log and out of the message", async () => {
+    const { client } = network({ status: 400, json: { error: { code: "invalid_request", message: "Unknown speaker" } } });
+    const failure = await speak(client, "Hi").catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: "bad_request", internal: expect.stringContaining("invalid_request: Unknown speaker") });
+    expect((failure as Error).message).not.toContain("speaker");
   });
 
   it("maps a dropped connection", async () => {

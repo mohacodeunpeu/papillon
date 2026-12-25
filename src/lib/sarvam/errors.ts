@@ -58,11 +58,21 @@ export class SarvamFailure extends Error {
   }
 }
 
+/** Sarvam's own reason, such as an unknown voice. Without it a refused request cannot be explained. */
+function reasonOf(body: unknown): string {
+  const error = (body as { error?: { code?: unknown; message?: unknown } } | null | undefined)?.error;
+  return [error?.code, error?.message]
+    .filter((part) => typeof part === "string")
+    .join(": ")
+    .replace(/\s+/g, " ")
+    .slice(0, 200);
+}
+
 export function toFailure(error: unknown): SarvamFailure {
   if (error instanceof SarvamFailure) return error;
   if (error instanceof SarvamAITimeoutError) return new SarvamFailure("timeout");
   if (error instanceof SarvamAIError) {
-    const internal = `status=${error.statusCode ?? "none"} request_id=${error.requestId ?? "none"}`;
+    const internal = `status=${error.statusCode ?? "none"} request_id=${error.requestId ?? "none"} ${reasonOf(error.body)}`.trim();
     switch (error.statusCode) {
       case 401:
       case 403:

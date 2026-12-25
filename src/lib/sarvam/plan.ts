@@ -112,9 +112,11 @@ async function askLive<T>(
 }
 
 function parseContent<T>(content: string | null | undefined, format: Format<T>): T | null {
-  if (!content) return null;
+  // Tolerates a code fence or a sentence around the object. The schema still decides.
+  const json = content?.slice(content.indexOf("{"), content.lastIndexOf("}") + 1);
+  if (!json) return null;
   try {
-    const parsed = format.schema.safeParse(JSON.parse(content));
+    const parsed = format.schema.safeParse(JSON.parse(json));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;

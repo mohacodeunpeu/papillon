@@ -51,6 +51,7 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - Two servers that started on an empty database both tried to create the tables, and 8 of the first 16 requests failed. After the fix, 16 of 16 succeed
 - The address that Supabase's Vercel add-on provides carries a `supa` marker that Postgres refuses
 - A site without a database answered "Something broke on our side". It now says what is missing
+- A plan wrapped in a code fence cost a second request, a refused request left no reason in the log, and a suspended audio context on an iPhone could have ended a recording as silence
 
 **Not done**
 
