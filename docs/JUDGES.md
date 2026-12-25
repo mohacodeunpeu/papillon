@@ -37,7 +37,7 @@ Each call has a timeout, one retry, a validated response and a reserved cost. A 
 
 ## What is proven, and what is not
 
-- Tested automatically: the state machine, approval, tampered results, double clicks, two servers on one database, every Sarvam request and error against a stubbed network.
+- Tested automatically: the state machine, approval, tampered results, double clicks, two writers on one database, every Sarvam request and error against a stubbed network.
 - Tested by hand in Chrome, on desktop and phone sizes: the guided demo, also with the connection cut.
 - **Not proven yet**: a full journey with real Sarvam calls on the public site, real voices, a real iPhone. `npm run check:site` records that journey step by step in `docs/LIVE_CHECK.md`. Until that file exists, it has not passed.
 - PAPILLON writes messages and never sends them. It opens Gmail or WhatsApp with the text filled in, and you press send. The receipt says "saved", not "sent".
