@@ -8,6 +8,8 @@ Say what is weighing on you, or photograph it. PAPILLON picks one action, prepar
 
 Built for the Stop Procrastinating track of the Sarvam Year-End Hackathon 2026.
 
+Try it: https://papillon-kappa.vercel.app. Judges can start with [one page made for them](docs/JUDGES.md).
+
 | Your first move, ready to approve | The receipt, after the result was read back |
 | --- | --- |
 | ![A calendar page with the prepared block](docs/screens/first-move.jpg) | ![An action receipt with five checks](docs/screens/receipt.jpg) |
