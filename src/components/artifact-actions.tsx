@@ -123,6 +123,9 @@ export function ArtifactActions({ receipt }: { receipt: Receipt }) {
     <div className="flex flex-wrap items-center gap-2.5">
       {actions()}
       {button("Save the butterfly", () => void savePicture(receipt).catch(() => setNotice("The picture could not be made.")))}
+      {tool === "create_event" && (
+        <p className="w-full text-sm text-[#4a567a]">The entry leads back here. When it is time, PAPILLON opens on this work.</p>
+      )}
       <span role="status" className="text-sm text-[#4a567a]">
         {notice}
       </span>

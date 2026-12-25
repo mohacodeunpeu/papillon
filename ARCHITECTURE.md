@@ -62,6 +62,14 @@ In an Indian language, a yes has to hold twice. Mayura translates the answer, Pr
 - `EXECUTE` and `VERIFY` can end in `FAILED`, which can only offer the task again.
 - Saving a run is a compare-and-swap on a version number, so approving twice executes once.
 
+## When the time comes
+
+A calendar entry carries the address of the site in its `URL` field, and one of the checks after execution reads it back. The link holds no identifier: `openWork` finds the blocks of the next day, and the home page shows the one whose time has come, from 30 minutes before its start.
+
+`begin` turns that block into a focus sprint. Its content comes from the block that was approved, so no model is asked. The run starts in `APPROVAL` like any other, and "Start now" goes through the same `approve` call as every button. When the sprint earns its receipt, the block is marked as done, so nobody is asked whether it happened.
+
+The reminder itself comes from the user's calendar, which works on every phone without a permission. PAPILLON sends no notification of its own.
+
 ## Nothing prepared is lost
 
 - `openWork` lists every plan with a waiting move. The user can pick it up or let it go.

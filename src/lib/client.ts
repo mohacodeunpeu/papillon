@@ -70,6 +70,7 @@ interface Backend {
   erase(): Promise<unknown>;
   letGo(id: string): Promise<unknown>;
   followUp(id: string, taskId: string, answer: FollowUp["answer"]): Promise<Run>;
+  begin(id: string, taskId: string): Promise<Run>;
   get(id: string): Promise<Run>;
   approve(id: string, taskId: string, action: unknown): Promise<Run>;
   skip(id: string, taskId: string): Promise<Run>;
@@ -86,6 +87,7 @@ const server = {
   erase: () => request("/api/state", { method: "DELETE" }),
   letGo: (id) => request(`/api/runs/${id}`, { method: "DELETE" }),
   followUp: (id, taskId, answer) => run(`/api/runs/${id}/follow-up`, post({ taskId, answer })),
+  begin: (id, taskId) => run(`/api/runs/${id}/begin`, post({ taskId })),
   get: (id) => run(`/api/runs/${id}`),
   approve: (id, taskId, action) => run(`/api/runs/${id}/approve`, post({ taskId, action })),
   skip: (id, taskId) => run(`/api/runs/${id}/skip`, post({ taskId })),
@@ -120,8 +122,9 @@ const device: Backend = {
   erase: () => store.deleteSession(sessionId),
   letGo: (id) => engine.letGo(store, sessionId, id),
   followUp: (runId, taskId, answer) => engine.followUp({ store, sessionId, runId, taskId, answer }),
+  begin: (runId, taskId) => engine.begin({ store, sessionId, runId, taskId }),
   get: async (id) => found(await store.getRun(sessionId, id)).run,
-  approve: (runId, taskId, action) => engine.approve({ store, sessionId, runId, taskId, action }),
+  approve: (runId, taskId, action) => engine.approve({ store, sessionId, runId, taskId, action, site: `${location.origin}/` }),
   skip: (id, taskId) => engine.skip(store, sessionId, id, taskId),
   advance: (id) => engine.advance(store, sessionId, id),
   finishSprint: (runId, outcome) => engine.finishSprint({ store, sessionId, runId, outcome }),
@@ -144,6 +147,7 @@ export const api = {
         tasks: [...there.tasks, ...here.tasks],
         held: [...there.held, ...here.held],
         due: [...there.due, ...here.due],
+        soon: [...there.soon, ...here.soon].sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
       };
     } catch (error) {
       return { ...here, live: false, problem: messageOf(error) };
@@ -189,6 +193,13 @@ export const api = {
     }),
   letGo: (id: string) => keeperOf(id).letGo(id),
   followUp: (id: string, taskId: string, answer: FollowUp["answer"]) => keeperOf(id).followUp(id, taskId, answer),
+  /** "Start now" names the work and its end, so that tap is the yes. It takes the same path as any approval. */
+  startOnTime: async (id: string, taskId: string) => {
+    const keeper = keeperOf(id);
+    const run = await keeper.begin(id, taskId);
+    const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId);
+    return run.state === "APPROVAL" && task ? keeper.approve(run.id, task.id, task.action) : run;
+  },
   get: (id: string) => keeperOf(id).get(id),
   approve: (id: string, taskId: string, action: unknown) => keeperOf(id).approve(id, taskId, action),
   reply: async (id: string, taskId: string, action: Action, words: string) =>

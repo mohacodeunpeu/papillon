@@ -23,6 +23,7 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 - [x] Photos and PDFs through Document AI
 - [x] Moves on hold, and "did it happen?" after a calendar block
 - [x] Plan shown while it is written
+- [x] The calendar entry leads back to the work when its time comes
 - [x] Hand-off links to Google Calendar, Gmail, WhatsApp and PDF
 - [ ] Check that `sarvam-105b` streams with a strict JSON schema. If not, planning falls back to a plain request
 - [ ] Particle butterfly checked for smoothness on a real phone

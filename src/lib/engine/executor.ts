@@ -9,6 +9,8 @@ export interface ExecutionContext {
   runId: string;
   timeZone: string;
   now: Date;
+  /** Address of this PAPILLON, so that a calendar entry can lead back to the work. */
+  site?: string;
   /** Present only when a focus sprint has just ended. */
   sprint?: Sprint;
 }
@@ -50,6 +52,7 @@ export async function execute(action: Action, context: ExecutionContext): Promis
       start,
       end: new Date(start.getTime() + action.durationMinutes * 60_000),
       stamp: context.now,
+      url: context.site,
     });
   } else if (action.tool === "focus_sprint") {
     if (!context.sprint) throw new Error("Sprint has not ended");
@@ -107,6 +110,7 @@ export async function verify(
           event.end.getTime() - event.start.getTime() === action.durationMinutes * 60_000,
       },
     );
+    if (context.site) checks.push({ label: "Leads back here when it is time", passed: event?.url === context.site });
   } else if (action.tool === "focus_sprint") {
     const { sprint } = context;
     checks.push(

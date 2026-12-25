@@ -15,11 +15,12 @@ type Draft = Pick<Extract<Action, { tool: "draft_reply" }>, "to" | "subject" | "
 
 const compact = (date: Date) => date.toISOString().replace(/[-:]|\.\d{3}/g, "");
 
-export const googleCalendarUrl = (event: Pick<CalendarEvent, "title" | "notes" | "start" | "end">) =>
+export const googleCalendarUrl = (event: Pick<CalendarEvent, "title" | "notes" | "start" | "end" | "url">) =>
   link("https://calendar.google.com/calendar/render?action=TEMPLATE&", {
     text: event.title,
     dates: `${compact(event.start)}/${compact(event.end)}`,
-    details: event.notes,
+    // Google Calendar has no field for a link, so it goes under the notes.
+    details: [event.notes, event.url && `Start it here: ${event.url}`].filter(Boolean).join("\n\n"),
   });
 
 export const gmailUrl = ({ to, subject, body }: Draft) =>

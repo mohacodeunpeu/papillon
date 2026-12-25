@@ -108,7 +108,6 @@ export function CalendarSheet({ action, onChange }: { action: Block; onChange: (
           Starts
           <input
             type="time"
-            step={300}
             className="paper-field"
             value={clock(minutes)}
             onChange={(event) =>
