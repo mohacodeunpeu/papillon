@@ -1,13 +1,16 @@
 import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
+import { checkFacts, checkPlanFacts } from "../facts";
 import {
-  ACTION_JSON_SCHEMAS,
+  applyChanges,
+  buildPlan,
+  changesJsonSchema,
+  changesSchema,
   parseAction,
   plannerPrompt,
   proposalJsonSchema,
   proposalSchema,
-  rawActionSchema,
   revisionPrompt,
   toRawAction,
   type Proposal,
@@ -42,6 +45,7 @@ interface Format<T> {
   name: string;
   jsonSchema: Record<string, unknown>;
   schema: z.ZodType<T>;
+  maxTokens?: number;
 }
 
 const requestFor = <T>(
@@ -52,7 +56,7 @@ const requestFor = <T>(
   model: "sarvam-105b" as const,
   messages,
   temperature: 0.3,
-  max_tokens: MAX_OUTPUT_TOKENS,
+  max_tokens: format.maxTokens ?? MAX_OUTPUT_TOKENS,
   // The docs turn reasoning off on sarvam-105b with an explicit null, which the SDK type omits.
   // requestOptions.additionalBodyParameters is not an option: sarvamai 1.1.25 ignores it here.
   reasoning_effort: (reasoning === "off" ? null : reasoning) as SarvamAI.ReasoningEffort,
@@ -185,7 +189,10 @@ export function readProgress(partial: string): PlanProgress {
 export const planningInput = (intention: string, document?: string) =>
   document ? `${intention}\n\n<document>\n${document}\n</document>` : intention;
 
-/** Sarvam 105B with a strict JSON schema. The result is a proposal, never an instruction to execute. */
+/**
+ * Sarvam 105B with a strict JSON schema. The result is a proposal, never an instruction to execute.
+ * An answer with a problem that code can see gets one more try, with the problem named.
+ */
 export async function propose(
   client: SarvamAIClient,
   input: string,
@@ -199,17 +206,38 @@ export async function propose(
   ];
   const reasoning = configuredReasoning();
   const format = { name: "papillon_plan", jsonSchema: proposalJsonSchema, schema: proposalSchema };
+  const review = (proposal: Proposal) => {
+    const { plan, strangers } = checkPlanFacts(proposal, input, now);
+    const { downgraded } = buildPlan(proposal, now, timeZone);
+    if (strangers.length + downgraded.length > 0) {
+      console.warn(`[sarvam] ${format.name}: ${strangers.length} unknown numbers; ${downgraded.join("; ")}`);
+    }
+    const unknown = strangers.length > 0 ? [`These are not in what the user gave you: ${strangers.join(", ")}.`] : [];
+    return { plan, problems: [...unknown, ...downgraded] };
+  };
   try {
     // Reasoning can use up the token budget and leave no JSON, so the one retry runs without it.
     const first = onProgress
-      ? askLive(client, messages, reasoning, format, (text) => onProgress(readProgress(text)))
-      : ask(client, messages, reasoning, format);
-    const { value, problem } = await first;
-    if (value) return value;
-    const again = `Your last answer could not be used (${problem}). Write the complete plan again, with every field filled in.`;
-    const second = await ask(client, [...messages, { role: "user", content: again }], "off", format);
-    if (!second.value) throw new SarvamFailure("bad_response", "plan failed validation twice");
-    return second.value;
+      ? await askLive(client, messages, reasoning, format, (text) => onProgress(readProgress(text)))
+      : await ask(client, messages, reasoning, format);
+    const draft = first.value && review(first.value);
+    if (draft?.problems.length === 0) return draft.plan;
+
+    const problem = draft ? draft.problems.join(" ") : first.problem;
+    if (first.value) messages.push({ role: "assistant", content: JSON.stringify(first.value) });
+    messages.push({
+      role: "user",
+      content: `That answer cannot be used yet. ${problem} Write the complete plan again, with every field filled in and every number copied exactly.`,
+    });
+    const second = await ask(client, messages, "off", format).catch((error: unknown) => {
+      // A usable draft is still worth showing when the second request fails.
+      if (!draft) throw error;
+      return { value: undefined };
+    });
+    const repaired = second.value && review(second.value);
+    const best = repaired && (!draft || repaired.problems.length <= draft.problems.length) ? repaired : draft;
+    if (!best) throw new SarvamFailure("bad_response", "plan failed validation twice");
+    return best.plan;
   } catch (error) {
     throw toFailure(error);
   }
@@ -226,19 +254,25 @@ export async function revise(
   now: Date,
   timeZone: string,
 ): Promise<Action> {
+  const current = JSON.stringify(toRawAction(action));
   const messages: SarvamAI.ChatCompletionRequestMessage[] = [
     { role: "system", content: revisionPrompt(now, timeZone) },
     { role: "user", content: JSON.stringify({ action: toRawAction(action), user_said: words }) },
   ];
   try {
     // A small edit that the user is waiting for, so reasoning stays off.
-    const { value: raw } = await ask(client, messages, "off", {
-      name: "papillon_action",
-      jsonSchema: ACTION_JSON_SCHEMAS[action.tool],
-      schema: rawActionSchema,
+    const { value } = await ask(client, messages, "off", {
+      name: "papillon_changes",
+      jsonSchema: changesJsonSchema(action.tool),
+      schema: changesSchema,
+      maxTokens: 2048,
     });
-    const revised = raw && raw.tool === action.tool ? parseAction(raw, "", now, timeZone) : null;
-    if (!revised) throw new SarvamFailure("bad_revision", "revision failed validation");
+    const changed = value && applyChanges(action, value);
+    const checked = changed && checkFacts(changed, `${current} ${words}`, now).action;
+    const revised = checked && parseAction(checked, "", now, timeZone);
+    if (!revised || JSON.stringify(toRawAction(revised)) === current) {
+      throw new SarvamFailure("bad_revision", revised ? "nothing changed" : "revision failed validation");
+    }
     return revised;
   } catch (error) {
     throw toFailure(error);

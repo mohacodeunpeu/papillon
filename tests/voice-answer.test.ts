@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import type { Action, Run } from "@/lib/domain";
-import { toRawAction } from "@/lib/planner";
 import { createClient } from "@/lib/sarvam/client";
 import { decide, type Reply } from "@/lib/sarvam/decide";
 import { revise } from "@/lib/sarvam/plan";
@@ -73,8 +72,11 @@ describe("spoken change", () => {
     choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(action) } }],
   });
 
+  const changes = (...changed: [field: string, value: string][]) =>
+    chat({ changes: changed.map(([field, value]) => ({ field, value })) });
+
   it("returns the edited action", async () => {
-    const { client, bodies } = network(chat({ ...toRawAction(ACTION), start_local: "2026-12-27T18:00" }));
+    const { client, bodies } = network(changes(["start_local", "2026-12-27T18:00"]));
     expect(await revise(client, ACTION, "make it 6 pm", NOW, ZONE)).toEqual({
       ...ACTION,
       startLocal: "2026-12-27T18:00",
@@ -82,11 +84,27 @@ describe("spoken change", () => {
     expect(bodies[0]).toHaveProperty("reasoning_effort", null);
   });
 
+  it("asks only for the fields of this tool", async () => {
+    const { client, bodies } = network(changes(["duration_minutes", "30"]));
+    expect(await revise(client, ACTION, "half an hour", NOW, ZONE)).toEqual({ ...ACTION, durationMinutes: 30 });
+    const format = bodies[0]!.response_format as { json_schema: { schema: unknown } };
+    expect(JSON.stringify(format.json_schema.schema)).toContain('["title","start_local","duration_minutes","notes"]');
+  });
+
+  it("turns a number nobody said into a blank", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Account 5520-118", body: "Hello" };
+    const { client } = network(changes(["subject", "About 5520-112"]));
+    expect(await revise(client, letter, "shorter subject", NOW, ZONE)).toEqual({ ...letter, subject: "About [5520-112 ?]" });
+  });
+
   it.each([
-    ["another tool", { tool: "create_task" }],
-    ["a past date", { start_local: "2020-01-01T10:00" }],
-  ])("refuses %s", async (_, patch) => {
-    const { client } = network(chat({ ...toRawAction(ACTION), ...patch }));
+    ["another tool", ["tool", "create_task"]],
+    ["a field this tool does not have", ["body", "Hello"]],
+    ["a past date", ["start_local", "2020-01-01T10:00"]],
+    ["a length that is not a number", ["duration_minutes", "soon"]],
+    ["a change that changes nothing", ["title", ACTION.title]],
+  ] as [string, [string, string]][])("refuses %s", async (_, change) => {
+    const { client } = network(changes(change));
     await expect(revise(client, ACTION, "x", NOW, ZONE)).rejects.toMatchObject({ code: "bad_revision" });
   });
 });

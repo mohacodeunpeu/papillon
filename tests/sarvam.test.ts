@@ -91,6 +91,23 @@ describe("Sarvam 105B", () => {
     expect(messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining("tasks.0.title too_small") });
   });
 
+  it("asks again when a number was miscopied, and leaves a blank if it stays wrong", async () => {
+    const plan = (account: string) => {
+      const [first] = demoProposal(NOW, ZONE).tasks;
+      return { summary: "A bill.", tasks: [{ ...first!, action: { ...first!.action, notes: `Account ${account}` } }] };
+    };
+    const right = network({ json: chat(JSON.stringify(plan("5520-112"))) }, { json: chat(JSON.stringify(plan("5520-118"))) });
+    expect(await propose(right.client, "My account is 5520-118", NOW, ZONE)).toEqual(plan("5520-118"));
+    expect(String(right.calls[1]!.body)).toContain("not in what the user gave you: 5520-112");
+
+    const wrong = network({ json: chat(JSON.stringify(plan("5520-112"))) });
+    expect(await propose(wrong.client, "My account is 5520-118", NOW, ZONE)).toEqual(plan("[5520-112 ?]"));
+    expect(wrong.calls).toHaveLength(2);
+
+    const cut = network({ json: chat(JSON.stringify(plan("5520-112"))) }, { status: 400, json: {} });
+    expect(await propose(cut.client, "My account is 5520-118", NOW, ZONE)).toEqual(plan("[5520-112 ?]"));
+  });
+
   it("reads a plan wrapped in a code fence without a second request", async () => {
     const proposal = demoProposal(NOW, ZONE);
     const { client, calls } = network({ json: chat("```json\n" + JSON.stringify(proposal) + "\n```") });
