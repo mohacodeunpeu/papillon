@@ -228,7 +228,7 @@ export function Composer({
             onChange={(event) => onLanguage(event.target.value as LanguageCode)}
           >
             {LANGUAGE_CODES.map((code) => (
-              <option key={code} value={code} className="text-night">
+              <option key={code} value={code} className="bg-dusk text-ink">
                 {LANGUAGES[code].label === LANGUAGES[code].name ? LANGUAGES[code].name : `${LANGUAGES[code].label} (${LANGUAGES[code].name})`}
               </option>
             ))}
