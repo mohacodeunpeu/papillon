@@ -98,7 +98,7 @@ Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeou
 ## Data and privacy
 
 - An unguessable `HttpOnly` cookie identifies a browser. There are no accounts. Every query is scoped to it.
-- `Store` in `server/store.ts` has two implementations that pass the same tests: SQLite for local use, and Postgres when `DATABASE_URL` is set.
+- `Store` in `server/store.ts` has two implementations that pass the same tests: SQLite for local use, and Postgres when `DATABASE_URL` or `POSTGRES_URL` is set.
 - On Supabase the tables live in a `papillon` schema, because the `public` schema is exposed through its REST API.
 - Photos and PDFs are passed on to Sarvam and not stored here. Sarvam keeps them for up to 8 days. Only the file name is saved with the plan.
 - Audio is sent to Sarvam and is not stored here. Text is stored until the user erases it.
@@ -106,6 +106,7 @@ Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeou
 
 ## Known limits
 
-- SQLite needs a persistent disk. On Vercel the app refuses to start a session without `DATABASE_URL`.
+- SQLite needs a persistent disk. On Vercel the app refuses to start a session without a database address.
+- Several instances can start at once on an empty database. The table setup retries when another instance creates the same object first.
 - The per-session cap can be reset by clearing cookies. The daily cap cannot.
 - English only. Hindi will be added after the main journey is tested with real voices.

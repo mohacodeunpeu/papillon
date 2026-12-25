@@ -5,6 +5,18 @@ type Row = Record<string, unknown>;
 export type Query = (sql: string, params?: unknown[]) => Promise<Row[]>;
 
 /**
+ * The hosted database, if there is one. Vercel's Neon add-on sets DATABASE_URL and its Supabase
+ * add-on sets POSTGRES_URL, with a "supa" marker that Postgres itself rejects.
+ */
+export function databaseUrl(env: Record<string, string | undefined>): string | null {
+  const value = env.DATABASE_URL?.trim() || env.POSTGRES_URL?.trim();
+  if (!value) return null;
+  const [base = "", query = ""] = value.split("?");
+  const kept = query.split("&").filter((pair) => pair && !pair.startsWith("supa="));
+  return kept.length ? `${base}?${kept.join("&")}` : base;
+}
+
+/**
  * A schema of its own. Supabase publishes the "public" schema through its REST API,
  * and visitors' data must never be readable there.
  */
@@ -26,6 +38,9 @@ const SCHEMA = [
     day TEXT NOT NULL, scope TEXT NOT NULL, inr DOUBLE PRECISION NOT NULL, PRIMARY KEY (day, scope))`,
 ];
 
+/** unique_violation, duplicate_schema, duplicate_table, duplicate_object */
+const DUPLICATE = new Set(["23505", "42P06", "42P07", "42710"]);
+
 const asTask = (row: Row): SavedTask => ({
   id: String(row.id),
   title: String(row.title),
@@ -40,14 +55,30 @@ export class PostgresStore implements Store {
   constructor(private readonly raw: Query) {}
 
   private async query(sql: string, params: unknown[] = []): Promise<Row[]> {
-    this.ready ??= (async () => {
-      for (const statement of SCHEMA) await this.raw(statement);
-    })().catch((error: unknown) => {
+    this.ready ??= this.setUp().catch((error: unknown) => {
       this.ready = null; // A failed setup is retried on the next request.
       throw error;
     });
     await this.ready;
     return this.raw(sql, params);
+  }
+
+  /**
+   * "IF NOT EXISTS" is not safe against another server instance creating the same thing at the
+   * same moment: Postgres then reports a duplicate. The object exists by the next attempt.
+   */
+  private async setUp(): Promise<void> {
+    for (const statement of SCHEMA) {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await this.raw(statement);
+          break;
+        } catch (error) {
+          if (attempt === 5 || !DUPLICATE.has((error as { code?: string }).code ?? "")) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
+        }
+      }
+    }
   }
 
   async createRun(sessionId: string, run: Run): Promise<StoredRun> {

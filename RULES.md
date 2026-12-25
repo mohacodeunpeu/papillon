@@ -1,6 +1,6 @@
 # Hackathon rules
 
-Checked on 24 December 2026 at 18:26 UTC. If a rule here differs from Discord or the official pages, those win.
+Checked on 24 December 2026, and the points again on 25 December. If a rule here differs from Discord or the official pages, those win.
 
 Sources: [event page](https://www.sarvam.ai/year-end-hackathon), [FAQ](https://www.sarvam.ai/year-end-hackathon/faq), [Luma](https://luma.com/b6qvpfh5).
 
@@ -18,14 +18,21 @@ Sources: [event page](https://www.sarvam.ai/year-end-hackathon), [FAQ](https://w
 | Final submission instructions will be posted on Discord. The update form only feeds the leaderboard | FAQ |
 | Team details are collected by a form shared 1 or 2 days before the end | FAQ |
 
-## Leaderboard (100 points)
+## Leaderboard
+
+The event page published new point rules on 25 December. There is no 100-point cap any more.
 
 | Points | For |
 | --- | --- |
-| 25 | Progress: Started 5, Building 15, Shipped 25 |
-| 30 | 10 for each Sarvam product used by the public code, up to 3 |
-| 15 | 3 for each day with a commit, up to 5 days |
-| 20 | 10 for each social post, up to 2. Tag @SarvamAI and @SarvamForDevs, then add the link in the form |
+| 10, 30 or 50 | Progress, latest stage only: Started, Building, Shipped. Building needs a live link or a clip that shows the core feature working |
+| 10 each, then 5 | Each Sarvam product used by the public code: 10 for the first three, 5 for each one after |
+| 5 a day, plus 15 | Each day with a commit, and a bonus for all five days |
+| 0 to 50 | Project score: does it work, depth of Sarvam use, usefulness, originality, polish |
+| 4 each | Social posts, up to 5 a day. Tag @SarvamAI and @SarvamForDevs, then add the link in the form |
+| 2 each, up to 10 | Indian languages that work in the app |
+| 10 | Live link |
+| 10 | Demo video |
+| 5 | README with setup steps |
 | 10 | Product feedback form, once |
 
 The repository must be public. Updates must use the email registered on Luma. Reviews take about 3 hours and pause from 00:00 to 08:00 IST.
@@ -36,6 +43,5 @@ The repository must be public. Updates must use the email registered on Luma. Re
 - What must be submitted, and in which format.
 - Whether code written before the start is allowed. This project uses none.
 - Whether "1,000 credits" means 1,000 rupees of API usage, and when they are added.
-- How build days are counted: IST or UTC, default branch only or all branches.
-- Registration for late entrants. Luma showed "Registration Closed" when checked.
+- How commit days are counted: IST or UTC, default branch only or all branches. Until then, work is merged to `main` every day.
 - What the reward is. The site only says "mystery reward".
