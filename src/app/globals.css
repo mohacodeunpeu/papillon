@@ -200,8 +200,12 @@
   }
 }
 
-/* Devanagari has marks above and below the line. Tight display settings would cut them. */
-:lang(hi) {
+/* Indian scripts have marks above and below the line. Tight display settings would cut them. */
+:lang(hi),
+:lang(bn),
+:lang(mr),
+:lang(te),
+:lang(ta) {
   letter-spacing: 0;
   line-height: 1.5;
 }

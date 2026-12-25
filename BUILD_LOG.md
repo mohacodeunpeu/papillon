@@ -58,6 +58,11 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - A site without a database answered "Something broke on our side". It now says what is missing
 - Word edges in the hesitation check only worked for Latin letters, and ड़ can be stored in two ways. Both would have let a Hindi "but" or "leave it" through
 - A plan wrapped in a code fence cost a second request, a refused request left no reason in the log, and a suspended audio context on an iPhone could have ended a recording as silence
+- The list of languages was dark text on a dark background until it was opened in Chrome
+
+**Languages**
+
+- Bengali, Marathi, Telugu and Tamil use the same table and the same checks as Hindi. Tested against a stubbed network only, and no native speaker has read their sentences yet
 
 **Not done**
 

@@ -36,6 +36,7 @@ beforeEach(() => vi.stubEnv("SARVAM_API_KEY", "test-key-not-real"));
 describe("choosing a language", () => {
   it("takes the first browser language it knows, and English otherwise", () => {
     expect(matchLanguage(["fr-FR", "hi", "en-US"])).toBe("hi-IN");
+    expect(matchLanguage(["ta", "en-US"])).toBe("ta-IN");
     expect(matchLanguage(["fr-FR"])).toBe("en-IN");
     expect(matchLanguage([])).toBe("en-IN");
   });
@@ -229,6 +230,70 @@ it("every language has a voice of its own and a complete set of sentences", () =
       const action = { tool, title: "TITLE", subject: "TITLE", durationMinutes: 25 } as unknown as Action;
       if (say.result) expect(say.result(action, "WHEN")).toContain("TITLE");
     }
+  }
+});
+
+describe.each([
+  {
+    code: "bn-IN",
+    yes: ["হ্যাঁ, করে দাও", "ঠিক আছে, করুন"],
+    doubts: ["না, কোরো না", "হ্যাঁ, কিন্তু সন্ধ্যায়", "হয়তো পরে", "সময় থাকলে, যদি পারো", "দাঁড়াও", "দা\u09DCাও, দাঁ\u09DCাও"],
+    times: { "2026-12-28T18:00": "সোমবার, 28 ডিসেম্বর সন্ধ্যা 6টায়", "2026-12-28T09:30": "সকাল 9টা 30 মিনিটে", "2026-12-28T00:15": "রাত 12টা 15 মিনিটে" },
+    notSent: "এখনও পাঠানো হয়নি",
+  },
+  {
+    code: "mr-IN",
+    yes: ["हो, करा", "ठीक आहे, कर"],
+    doubts: ["नको", "हो, पण संध्याकाळी", "कदाचित नंतर", "वेळ असेल तर करा", "थांबा", "मी विचार करतो"],
+    times: { "2026-12-28T18:00": "सोमवार, 28 डिसेंबर रोजी संध्याकाळी 6 वाजता", "2026-12-28T09:30": "सकाळी 9 वाजून 30 मिनिटांनी" },
+    notSent: "अजून पाठवलेलं नाही",
+  },
+  {
+    code: "te-IN",
+    yes: ["అవును, చేయండి", "సరే, చెయ్యి"],
+    doubts: ["వద్దు", "అవును, కానీ సాయంత్రం", "బహుశా తర్వాత", "ఒకవేళ సమయం ఉంటే", "ఆగండి"],
+    times: { "2026-12-28T18:00": "సోమవారం, 28 డిసెంబర్ సాయంత్రం 6 గంటలకు", "2026-12-28T13:00": "మధ్యాహ్నం 1 గంటకు", "2026-12-28T09:30": "ఉదయం 9 గంటల 30 నిమిషాలకు" },
+    notSent: "ఇంకా పంపలేదు",
+  },
+  {
+    code: "ta-IN",
+    yes: ["ஆமாம், செய்யுங்கள்", "சரி, செய்"],
+    doubts: ["வேண்டாம்", "ஆமாம், ஆனால் மாலையில்", "ஒருவேளை பிறகு", "இல்லை", "பொறுங்கள்"],
+    times: { "2026-12-28T18:00": "திங்கள், 28 டிசம்பர் மாலை 6 மணிக்கு", "2026-12-28T09:30": "காலை 9:30 மணிக்கு" },
+    notSent: "இன்னும் அனுப்பப்படவில்லை",
+  },
+] as const)("$code", ({ code, yes, doubts, times, notSent }) => {
+  it("says a time the way people say it", () => {
+    for (const [local, words] of Object.entries(times)) expect(LANGUAGES[code].when(local)).toContain(words);
+  });
+
+  it("never reports a saved draft as sent", () => {
+    const draft = { tool: "draft_reply", to: "", subject: "X", body: "Y" } as Action;
+    expect(LANGUAGES[code].say.result!(draft, "")).toContain(notSent);
+  });
+
+  it.each(yes)("accepts %j", async (words) => {
+    const { client } = network(sureYes);
+    expect((await decide(client, words, TASK, "Yes, do it")).reply).toBe("approve");
+  });
+
+  it.each(doubts)("never lets a sure model turn %j into a yes", async (words) => {
+    const { client } = network(sureYes);
+    expect((await decide(client, words, TASK, "Yes")).reply).toBe("unclear");
+  });
+
+  it("blocks a condition hidden inside the verb through its translation", async () => {
+    const { client } = network(sureYes);
+    expect((await decide(client, yes[0], TASK, "Do it if there is time")).reply).toBe("unclear");
+  });
+});
+
+it("suggests answers that PAPILLON understands", async () => {
+  for (const code of LANGUAGE_CODES) {
+    const [agree, refuse] = [...LANGUAGES[code].answers.matchAll(/“(.+?)”/g)].map(([, words]) => words!);
+    const { client } = network(sureYes);
+    expect((await decide(client, agree!, TASK, "Yes, do it")).reply, `${code} yes`).toBe("approve");
+    expect((await decide(client, refuse!, TASK, "Yes")).reply, `${code} no`).toBe("unclear");
   }
 });
 
