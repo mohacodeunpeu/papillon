@@ -5,18 +5,9 @@ import type { Action, Receipt } from "@/lib/domain";
 import { api, messageOf } from "@/lib/client";
 import { fileName, gmailUrl, googleCalendarUrl, mailtoUrl, readLines, whatsAppUrl } from "@/lib/handoff";
 import { parseIcs } from "@/lib/ics";
-import { savePicture } from "./picture";
+import { download, savePicture } from "./picture";
 
 type Of<T extends Action["tool"]> = Extract<Action, { tool: T }>;
-
-function download(name: string, type: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}
 
 /** Opens the print dialog on a clean page, where every system offers "Save as PDF". */
 function print({ title, body }: Of<"write_document">) {
@@ -87,9 +78,13 @@ export function ArtifactActions({ receipt }: { receipt: Receipt }) {
       return (
         <>
           {event && open("Add to Google Calendar", googleCalendarUrl(event))}
-          <a className="paper-button" href={`/api/artifacts/${evidence.artifactId}`} download="papillon.ics">
-            Apple or Outlook (.ics)
-          </a>
+          {receipt.mode === "demo" ? (
+            button("Apple or Outlook (.ics)", () => download("papillon.ics", new Blob([content], { type: "text/calendar" })))
+          ) : (
+            <a className="paper-button" href={`/api/artifacts/${evidence.artifactId}`} download="papillon.ics">
+              Apple or Outlook (.ics)
+            </a>
+          )}
         </>
       );
     }
@@ -112,7 +107,10 @@ export function ArtifactActions({ receipt }: { receipt: Receipt }) {
         <>
           {button("Print or save as PDF", () => print(document))}
           {button("Download text", () =>
-            download(`${fileName(document.title)}.md`, "text/markdown", `# ${document.title}\n\n${document.body}\n`),
+            download(
+              `${fileName(document.title)}.md`,
+              new Blob([`# ${document.title}\n\n${document.body}\n`], { type: "text/markdown" }),
+            ),
           )}
           {button("Copy", () => void copy(`${document.title}\n\n${document.body}`))}
         </>

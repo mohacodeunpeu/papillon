@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { EngineError, letGo } from "@/lib/server/engine";
+import { EngineError, letGo } from "@/lib/engine/engine";
 import { getStore, respond, sessionFor } from "@/lib/server/http";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {

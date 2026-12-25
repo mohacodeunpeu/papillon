@@ -38,12 +38,14 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - Hosting path for Vercel: Mumbai region, and database addresses as the Neon and Supabase add-ons write them
 - README with screens of the guided demo and steps to put the app online
 - First deployment on Vercel. The page opens; the app itself waits for its key and its database
+- The guided demo now runs the same engine inside the browser. It needs no key, no database and no connection
 - `npm run check:site`, which walks a deployed site as a visitor would: photo, plan, spoken question, hesitant answer, spoken change, spoken yes, receipt, erase
 
 **Checked**
 
 - First test against a real Postgres 16 server instead of the in-memory one, with two production servers sharing it
 - Guided demo (desktop) and photo journey driven in Chrome on that setup, the second with a stubbed Sarvam network
+- Guided demo driven in Chrome at 1280 px and 375 px on a server with no key and no database, then once more with the network cut after loading
 - "Did it happen?" driven in Chrome at 375 px for the first time: a block set in the past, moved to a new day, approved again, then confirmed
 
 **Found and fixed**

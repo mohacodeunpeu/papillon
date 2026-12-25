@@ -2,24 +2,35 @@ import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import type { Run } from "@/lib/domain";
-import { approve, startRun } from "@/lib/server/engine";
+import { approve, startRun } from "@/lib/engine/engine";
 import { databaseUrl, PostgresStore } from "@/lib/server/postgres-store";
 import { SqliteStore } from "@/lib/server/sqlite-store";
-import type { Store } from "@/lib/server/store";
+import { DeviceStore } from "@/lib/engine/device-store";
+import type { ServerStore, Store } from "@/lib/engine/store";
 
 const ZONE = "Europe/Paris";
 const receipts = async (store: Store, sessionId: string) =>
   (await store.listRuns(sessionId)).flatMap((run) => run.receipts);
 
-function postgresStore(): Store {
+function postgresStore(): ServerStore {
   const database = new PGlite();
   return new PostgresStore(async (sql, params) => (await database.query<Record<string, unknown>>(sql, params)).rows);
 }
 
-// The same contract for both databases. PGlite is real Postgres compiled to WebAssembly.
+function browserStore(): Store {
+  const kept = new Map<string, string>();
+  return new DeviceStore(() => ({
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => void kept.set(key, value),
+    removeItem: (key) => void kept.delete(key),
+  }));
+}
+
+// The same contract for every store. PGlite is real Postgres compiled to WebAssembly.
 describe.each([
   ["SQLite", () => new SqliteStore(":memory:") as Store],
   ["Postgres", postgresStore],
+  ["Browser", browserStore],
 ])("%s store", (_, open) => {
   const start = (store: Store, sessionId = "a"): Promise<Run> =>
     startRun({
@@ -69,7 +80,12 @@ describe.each([
       { id: "t", title: "T", notes: "", done: true, createdAt: "2026-12-25" },
     ]);
   });
+});
 
+describe.each([
+  ["SQLite", () => new SqliteStore(":memory:") as ServerStore],
+  ["Postgres", postgresStore],
+])("%s budget", (_, open) => {
   it("holds both spending caps under parallel requests", async () => {
     const store = open();
     const spend = (sessionId: string) =>

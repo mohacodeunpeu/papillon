@@ -3,31 +3,29 @@ import { NextResponse } from "next/server";
 import postgres from "postgres";
 import { IllegalTransitionError } from "../state-machine";
 import { SarvamFailure } from "../sarvam/errors";
-import { EngineError } from "./engine";
+import { EngineError } from "../engine/engine";
 import { databaseUrl, PostgresStore } from "./postgres-store";
 import { SqliteStore } from "./sqlite-store";
-import type { Store } from "./store";
+import type { ServerStore } from "../engine/store";
 
 const COOKIE = "papillon_sid";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-const globals = globalThis as typeof globalThis & { papillonStore?: Store };
+const globals = globalThis as typeof globalThis & { papillonStore?: ServerStore };
 
-function openStore(): Store {
+/** Serverless disks are wiped between requests, so without a database receipts would silently disappear. */
+export const canStore = () => !process.env.VERCEL || databaseUrl(process.env) !== null;
+
+function openStore(): ServerStore {
+  if (!canStore()) throw new SarvamFailure("not_configured", "no database address");
   const url = databaseUrl(process.env);
-  if (!url) {
-    // Serverless disks are wiped between requests, so receipts would silently disappear.
-    if (process.env.VERCEL) {
-      throw new EngineError("This site is not connected to its database yet. Add one in Vercel's Storage tab, then redeploy.", 503);
-    }
-    return new SqliteStore(process.env.PAPILLON_DB_PATH || ".data/papillon.db");
-  }
+  if (!url) return new SqliteStore(process.env.PAPILLON_DB_PATH || ".data/papillon.db");
   // Supabase's transaction pooler does not support prepared statements.
   const sql = postgres(url, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10, onnotice: () => {} });
   return new PostgresStore((text, params = []) => sql.unsafe(text, params as string[]));
 }
 
-export function getStore(): Store {
+export function getStore(): ServerStore {
   globals.papillonStore ??= openStore();
   return globals.papillonStore;
 }

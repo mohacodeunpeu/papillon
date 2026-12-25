@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { EngineError } from "@/lib/server/engine";
+import { EngineError } from "@/lib/engine/engine";
 import { getStore, respond, sessionFor } from "@/lib/server/http";
 
 /** Calendar blocks download as .ics. Everything else is returned as JSON. */

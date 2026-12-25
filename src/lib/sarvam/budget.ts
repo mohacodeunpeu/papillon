@@ -1,4 +1,4 @@
-import type { Store } from "../server/store";
+import type { ServerStore } from "../engine/store";
 import { SarvamFailure } from "./errors";
 
 /** Pay-as-you-go list prices in rupees, read from docs.sarvam.ai pricing on 2026-12-24. */
@@ -28,7 +28,7 @@ const limit = (name: string, fallback: number) => {
 export type Service = "stt" | "chat" | "tts" | "decision" | "document";
 
 /** Reserves the worst-case cost before a call so that parallel calls cannot overshoot the cap. */
-export async function reserve(store: Store, sessionId: string, service: Service, inr: number) {
+export async function reserve(store: ServerStore, sessionId: string, service: Service, inr: number) {
   const accepted = await store.reserveSpend({
     sessionId,
     service,

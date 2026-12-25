@@ -7,7 +7,7 @@ import { findBlanks, type Action } from "@/lib/domain";
 import { createClient } from "@/lib/sarvam/client";
 import { SarvamFailure } from "@/lib/sarvam/errors";
 import { propose } from "@/lib/sarvam/plan";
-import { approve, startRun } from "@/lib/server/engine";
+import { approve, startRun } from "@/lib/engine/engine";
 import { SqliteStore } from "@/lib/server/sqlite-store";
 
 const ZONE = "Europe/Paris";

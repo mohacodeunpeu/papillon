@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { advance } from "@/lib/server/engine";
+import { advance } from "@/lib/engine/engine";
 import { getStore, respond, sessionFor } from "@/lib/server/http";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { estimate, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { MAX_AUDIO_SECONDS, transcribe } from "@/lib/sarvam/transcribe";
-import { EngineError } from "@/lib/server/engine";
+import { EngineError } from "@/lib/engine/engine";
 import { getStore, respond, sessionFor } from "@/lib/server/http";
 
 const MAX_BYTES = 4_000_000;

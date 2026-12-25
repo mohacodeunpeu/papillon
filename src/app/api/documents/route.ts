@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { estimate, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { MAX_PAGES, readDocument } from "@/lib/sarvam/read-document";
-import { EngineError } from "@/lib/server/engine";
+import { EngineError } from "@/lib/engine/engine";
 import { getStore, respond, sessionFor } from "@/lib/server/http";
 import { countPages } from "@/lib/server/pdf";
 

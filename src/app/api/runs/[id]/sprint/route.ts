@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { abandonSprint, EngineError, finishSprint } from "@/lib/server/engine";
+import { abandonSprint, EngineError, finishSprint } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
 
 const bodySchema = z.object({ outcome: z.string().trim().min(3).max(500) });

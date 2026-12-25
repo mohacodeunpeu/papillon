@@ -66,7 +66,11 @@ export function Studio() {
     let current = true;
     api
       .state()
-      .then((loaded) => current && setState(loaded))
+      .then((loaded) => {
+        if (!current) return;
+        setState(loaded);
+        if (loaded.problem) setError(loaded.problem);
+      })
       .catch((cause: unknown) => current && setError(messageOf(cause)));
     const saved = sessionStorage.getItem(RUN_KEY);
     if (saved) {
@@ -434,7 +438,7 @@ export function Studio() {
             />
           )}
           {live === false && (
-            <p className="text-pollen">Voice is not connected on this server yet. The guided demo works now.</p>
+            <p className="text-pollen">Live mode is not available right now. The guided demo is, and it runs in your browser.</p>
           )}
           {quiet && (
             <button

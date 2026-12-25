@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { EngineError, skip } from "@/lib/server/engine";
+import { EngineError, skip } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
 
 const bodySchema = z.object({ taskId: z.uuid() });

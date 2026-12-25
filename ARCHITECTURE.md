@@ -25,8 +25,8 @@ Sarvam 105B estimates urgency, impact and effort and prepares the action. It can
 
 1. `planner.ts` validates the proposal with Zod. An event with an impossible or past date becomes a plain task.
 2. `priority.ts` ranks tasks with a fixed formula, so the same estimates always give the same first move.
-3. `authorize` in `engine.ts` re-checks the values the user approved: same tool, valid fields, future date, no `[blanks]`.
-4. `executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
+3. `authorize` in `engine/engine.ts` re-checks the values the user approved: same tool, valid fields, future date, no `[blanks]`.
+4. `engine/executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
 5. A receipt exists only if every check passed. The spoken report is built from the receipt, not written by the model.
 
 The plan is read token by token, so each task shows up as soon as its title is complete. If the stream is cut or its JSON is not valid, one plain request replaces it. Only the validated plan is ever stored.
@@ -61,6 +61,10 @@ A misheard yes is the worst mistake this product can make, so a spoken answer pa
 - `openWork` lists every plan with a waiting move. The user can pick it up or let it go.
 - When a calendar block is over, the home page asks whether it happened. "Yes" is stored on the receipt as the user's answer. "No" offers the same block on the next possible day in a new plan, which needs a new approval.
 
+## The guided demo runs in the browser
+
+The code in `src/lib/engine` has no server dependency. The server runs it for live plans. The guided demo runs the same state machine, permission check, tools and read-back in the visitor's browser, with a scripted plan instead of a model call. It works without a key, a database or a connection, so an outage or an empty credit balance never leaves a visitor with nothing to try.
+
 ## Tools
 
 | Tool | Effect | Checks |
@@ -68,7 +72,7 @@ A misheard yes is the worst mistake this product can make, so a spoken answer pa
 | `create_event` | Builds an `.ics` file | Parses the file again; title, start and duration match |
 | `draft_reply` | Saves an edited reply. Never sends it | Stored text matches |
 | `write_document` | Saves an edited document | Stored text matches |
-| `focus_sprint` | Times a session the user carries out | Server clock for both ends, at least 20 s; the user's own account is stored |
+| `focus_sprint` | Times a session the user carries out | Both ends timed by PAPILLON, at least 20 s; the user's own account is stored |
 | `create_task` | Adds a task to the list | Stored task matches |
 
 A focus sprint is the one action PAPILLON does not carry out itself. The run stays in `EXECUTE` until the user ends it. The receipt gives the measured time and quotes the user. It never claims to have checked the work.
@@ -98,7 +102,7 @@ Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeou
 ## Data and privacy
 
 - An unguessable `HttpOnly` cookie identifies a browser. There are no accounts. Every query is scoped to it.
-- `Store` in `server/store.ts` has two implementations that pass the same tests: SQLite for local use, and Postgres when `DATABASE_URL` or `POSTGRES_URL` is set.
+- `Store` in `engine/store.ts` has three implementations that pass the same tests: Postgres when `DATABASE_URL` or `POSTGRES_URL` is set, SQLite for local use, and the browser's own storage for the guided demo.
 - On Supabase the tables live in a `papillon` schema, because the `public` schema is exposed through its REST API.
 - Photos and PDFs are passed on to Sarvam and not stored here. Sarvam keeps them for up to 8 days. Only the file name is saved with the plan.
 - Audio is sent to Sarvam and is not stored here. Text is stored until the user erases it.
@@ -106,7 +110,7 @@ Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeou
 
 ## Known limits
 
-- SQLite needs a persistent disk. On Vercel the app refuses to start a session without a database address.
+- SQLite needs a persistent disk. On Vercel, live mode stays off without a database address.
 - Several instances can start at once on an empty database. The table setup retries when another instance creates the same object first.
 - The per-session cap can be reset by clearing cookies. The daily cap cannot.
 - English only. Hindi will be added after the main journey is tested with real voices.

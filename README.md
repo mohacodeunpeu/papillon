@@ -62,7 +62,7 @@ npm run dev                  # http://localhost:3000
 
 The sample bill on the home page is invented, for trying the photo reading without using your own papers.
 
-Without a key, the guided demo still works. It uses a fixed sample plan, is labelled as demo data and makes no Sarvam call.
+Without a key, the guided demo still works. It runs in the browser with a fixed sample plan, is labelled as demo data and makes no Sarvam call.
 
 Microphone access needs `localhost` or HTTPS.
 

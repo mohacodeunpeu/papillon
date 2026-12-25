@@ -1,5 +1,5 @@
 import type { Run, SavedTask, ToolName } from "../domain";
-import type { Store, StoredArtifact, StoredRun } from "./store";
+import type { ServerStore, StoredArtifact, StoredRun } from "../engine/store";
 
 type Row = Record<string, unknown>;
 export type Query = (sql: string, params?: unknown[]) => Promise<Row[]>;
@@ -49,7 +49,7 @@ const asTask = (row: Row): SavedTask => ({
   createdAt: String(row.created_at),
 });
 
-export class PostgresStore implements Store {
+export class PostgresStore implements ServerStore {
   private ready: Promise<void> | null = null;
 
   constructor(private readonly raw: Query) {}
