@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import { findBlanks, RUN_STATES } from "@/lib/domain";
 import { demoProposal } from "@/lib/demo";
 import { buildIcs, parseIcs } from "@/lib/ics";
-import { buildPlan, proposalSchema, type Proposal } from "@/lib/planner";
+import {
+  ACTION_JSON_SCHEMAS,
+  buildPlan,
+  exampleAnswer,
+  parseAction,
+  proposalSchema,
+  rawActionSchema,
+  type Proposal,
+} from "@/lib/planner";
 import { priorityScore } from "@/lib/priority";
 import { canTransition } from "@/lib/state-machine";
 import { fromLocal, toLocal } from "@/lib/time";
@@ -86,6 +94,23 @@ describe("planning", () => {
       "focus_sprint",
     ]);
     expect(plan.tasks.every((task) => task.approvalRequired)).toBe(true);
+  });
+
+  it("shows the model an example that passes every check", () => {
+    const plan = buildPlan(proposalSchema.parse(exampleAnswer(NOW, PARIS)), NOW, PARIS);
+    expect(plan.downgraded).toEqual([]);
+    expect(plan.tasks.map((task) => task.action.tool).sort()).toEqual(["create_event", "draft_reply"]);
+  });
+
+  it("asks the model only for the fields its tool uses", () => {
+    for (const [tool, schema] of Object.entries(ACTION_JSON_SCHEMAS)) {
+      const fields = Object.keys(schema.properties as object);
+      expect(schema.required).toEqual(fields);
+      const filled = Object.fromEntries(
+        fields.map((field) => [field, { tool, start_local: "2027-01-04T10:00", duration_minutes: 10 }[field] ?? "x"]),
+      );
+      expect(parseAction(rawActionSchema.parse(filled), "", NOW, PARIS)).toMatchObject({ tool });
+    }
   });
 
   it("turns an unusable event into a plain task and drops a past deadline", () => {
