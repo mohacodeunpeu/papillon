@@ -117,7 +117,7 @@ async function askLive<T>(
       const piece = choice?.delta?.content;
       if (!piece) continue;
       content += piece;
-      // Seen in real runs: the model writes blanks until it runs out of tokens, about 12 seconds later.
+      // Blanks are always legal JSON, so a strict schema alone never stops a model that only writes blanks.
       if (RUNAWAY.test(content)) break;
       if (piece.includes('"')) onText(content);
     }
@@ -267,23 +267,23 @@ export async function revise(
     { role: "user", content: JSON.stringify({ action: toRawAction(action), user_said: words }) },
   ];
   try {
-    // A small edit that the user is waiting for, so reasoning stays off.
-    const attempt = async () => {
-      const { value } = await ask(client, messages, "off", format);
+    // A small edit that the user is waiting for, so the first try runs without reasoning.
+    const attempt = async (reasoning: Reasoning) => {
+      const { value } = await ask(client, messages, reasoning, format);
       const changed = value && applyChanges(action, value);
       const checked = changed && checkFacts(changed, `${current} ${words}`, now).action;
       const revised = checked && parseAction(checked, "", now, timeZone);
       if (!revised) return { problem: "revision failed validation" };
       return JSON.stringify(toRawAction(revised)) === current ? { problem: "nothing changed" } : { revised };
     };
-    const first = await attempt();
+    const first = await attempt("off");
     if (first.revised) return first.revised;
-    // Seen in real runs, mostly in Indian languages: "make it shorter" came back word for word.
+    // Seen in real runs in Hindi, Bengali, Marathi and Telugu: "make it shorter" came back word for word.
     messages.push({
       role: "user",
       content: `That did not work: ${first.problem}. The user said "${words}". Answer with a value that is clearly different from the current one.`,
     });
-    const { revised, problem } = await attempt();
+    const { revised, problem } = await attempt("low");
     if (!revised) throw new SarvamFailure("bad_revision", problem);
     return revised;
   } catch (error) {

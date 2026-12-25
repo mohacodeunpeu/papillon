@@ -92,13 +92,14 @@ describe("spoken change", () => {
   });
 
   it("asks once more when the text came back unchanged", async () => {
-    let calls = 0;
-    const client = createClient((async () => {
-      calls += 1;
-      return Response.json(changes(["title", calls === 1 ? ACTION.title : "Preparation"]));
+    const reasoning: unknown[] = [];
+    const client = createClient((async (_url: string, init: RequestInit) => {
+      reasoning.push(JSON.parse(init.body as string).reasoning_effort);
+      return Response.json(changes(["title", reasoning.length === 1 ? ACTION.title : "Preparation"]));
     }) as typeof fetch);
     expect(await revise(client, ACTION, "a clearer title", NOW, ZONE)).toEqual({ ...ACTION, title: "Preparation" });
-    expect(calls).toBe(2);
+    // Quick first, then with some thought.
+    expect(reasoning).toEqual([null, "low"]);
   });
 
   it("turns a number nobody said into a blank", async () => {

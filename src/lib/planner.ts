@@ -22,6 +22,9 @@ export type RawAction = z.infer<typeof rawActionSchema>;
 /** A line for the user needs words. A real run once came back with "..." as its title. */
 const words = (max: number) => z.string().trim().regex(/\p{L}/u, "Write it in words").max(max);
 
+/** The model labels a task that only sends or checks another one, and `buildPlan` leaves it out. */
+const KINDS = ["new_work", "sends_or_checks_another_task"] as const;
+
 /** What the model returns. */
 export const proposalSchema = z.object({
   summary: words(400),
@@ -35,6 +38,7 @@ export const proposalSchema = z.object({
         impact: z.number().int().min(1).max(5),
         effort_minutes: z.number().int().min(1).max(10_000),
         deadline: z.string(),
+        kind: z.enum(KINDS).optional(),
         action: rawActionSchema,
       }),
     )
@@ -136,6 +140,11 @@ export const proposalJsonSchema = object({
       impact: integer(1, 5, "1 is low, 5 is high"),
       effort_minutes: integer(1, 480, "Time the prepared action itself needs from the user"),
       deadline: text('YYYY-MM-DD, or "" if the user gave none'),
+      kind: {
+        type: "string",
+        enum: [...KINDS],
+        description: "The second one if the task only sends, opens, reviews, times or follows up what another task prepares",
+      },
       action: { anyOf: Object.values(ACTION_JSON_SCHEMAS) },
     }),
   },
@@ -177,6 +186,7 @@ export function exampleAnswer(now: Date, timeZone: string) {
         impact: 4,
         effort_minutes: 3,
         deadline: "",
+        kind: "new_work",
         action: {
           tool: "draft_reply",
           to: "",
@@ -192,6 +202,7 @@ export function exampleAnswer(now: Date, timeZone: string) {
         impact: 5,
         effort_minutes: 60,
         deadline: addDays(today, 6),
+        kind: "new_work",
         action: {
           tool: "create_event",
           title: "Road signs",
@@ -221,7 +232,7 @@ Rules:
 - Choose the tool that finishes the most work for the user. One worry may need two tasks, such as a preparation sheet and a calendar block.
 - One finished task is better than several half tasks. Never add a task to send, review, schedule or follow up a text you prepare in another task: PAPILLON hands the text over itself.
 - Greet people by their name or role, never by an email address. If the message or the document names the user, sign with that name.
-- Copy the names of people and companies letter by letter. Never translate them, and never use an email address in place of a name.
+- Copy the names of people and companies letter by letter, in the script they came in. Never translate them, and never use an email address in place of a name.
 - A phone call is not an email. Make it a focus_sprint of 5 minutes whose notes say what to ask.
 - Tasks never contradict each other. If one asks to pay in parts, no other plans to pay everything at once.
 - Write amounts exactly as given, and add no currency that is not there.
@@ -242,7 +253,6 @@ ${JSON.stringify(exampleAnswer(now, timeZone))}
 
 ${clockContext(now, timeZone)}
 
-Before you answer, remove every task that only sends, opens, reviews or follows up something you already prepared.
 Write in English.`;
 }
 
@@ -329,7 +339,8 @@ export function buildPlan(proposal: Proposal, now: Date, timeZone: string): Buil
   const today = toLocal(now, timeZone).slice(0, 10);
   const downgraded: string[] = [];
 
-  const tasks = proposal.tasks.map((raw): Task => {
+  const newWork = proposal.tasks.filter(({ kind }) => kind !== "sends_or_checks_another_task");
+  const tasks = (newWork.length > 0 ? newWork : proposal.tasks).map((raw): Task => {
     const built = toAction(raw, now, timeZone);
     if (built.problem) downgraded.push(built.problem);
     const validDate = DATE.test(raw.deadline) && !Number.isNaN(Date.parse(raw.deadline));
