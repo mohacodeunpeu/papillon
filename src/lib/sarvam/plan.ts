@@ -20,6 +20,7 @@ import { SarvamFailure, toFailure } from "./errors";
 
 /** Starter-plan ceiling for sarvam-105b. Reasoning tokens count against it. */
 export const MAX_OUTPUT_TOKENS = 4096;
+export const MAX_REVISION_TOKENS = 2048;
 
 const responseSchema = z.object({
   choices: z
@@ -264,7 +265,7 @@ export async function revise(
     name: "papillon_changes",
     jsonSchema: changesJsonSchema(action.tool),
     schema: changesSchema,
-    maxTokens: 2048,
+    maxTokens: MAX_REVISION_TOKENS,
   };
   const messages: SarvamAI.ChatCompletionRequestMessage[] = [
     { role: "system", content: revisionPrompt(now, timeZone) },
