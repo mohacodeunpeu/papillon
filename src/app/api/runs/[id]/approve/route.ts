@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { approve, EngineError } from "@/lib/server/engine";
+import { approve, EngineError } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
 
 // The action itself is validated by the engine's permission check.

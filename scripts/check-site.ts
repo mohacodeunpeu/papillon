@@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import type { PlanLine } from "@/app/api/runs/route";
 import type { AppState } from "@/lib/client";
 import { fillBlank, findBlanks, type Action, type Run } from "@/lib/domain";
-import { spokenText, type AnswerResult } from "@/lib/server/engine";
+import { spokenText, type AnswerResult } from "@/lib/engine/engine";
 
 const REQUEST = "Help me deal with this document.";
 
@@ -105,7 +105,7 @@ async function walk() {
     const start = performance.now();
     const response = await call(
       "/api/runs",
-      post({ mode: "live", intention: REQUEST, document: { name: "sample bill", text }, timeZone: "Europe/Paris" }),
+      post({ intention: REQUEST, document: { name: "sample bill", text }, timeZone: "Europe/Paris" }),
     );
     let updates = 0;
     let first = 0;

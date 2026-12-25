@@ -10,7 +10,7 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 - [ ] Each Sarvam API tested with a real key
 - [ ] Full voice journey tested on a real iPhone and a real Mac
 - [x] Hosted `Store` (Postgres)
-- [ ] Public deployment
+- [x] Public deployment
 
 ## P1: makes it better
 
@@ -48,5 +48,5 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 | Planning takes too long on stage | Measure first, then lower reasoning or try `sarvam-105b-conversations` |
 | Accents or noise break transcription | Words stay editable, typing always works |
 | Document AI is slow or misreads a photo | The text it read is shown before planning, and can be removed |
-| Credits run out | Daily and per-session caps, guided demo as a fallback |
+| Credits run out | Daily and per-session caps. The guided demo runs in the browser and costs nothing |
 | Judges see a to-do app | Lead the video with the receipt and the read-back check |

@@ -5,7 +5,7 @@ import { estimate, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { decide } from "@/lib/sarvam/decide";
 import { MAX_OUTPUT_TOKENS, revise } from "@/lib/sarvam/plan";
-import { answer, EngineError } from "@/lib/server/engine";
+import { answer, EngineError } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
 
 export const maxDuration = 60;

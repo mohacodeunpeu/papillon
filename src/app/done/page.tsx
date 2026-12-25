@@ -16,7 +16,11 @@ export default function DonePage() {
     let current = true;
     api
       .state()
-      .then((loaded) => current && setState(loaded))
+      .then((loaded) => {
+        if (!current) return;
+        setState(loaded);
+        if (loaded.problem) setError(loaded.problem);
+      })
       .catch((cause: unknown) => current && setError(messageOf(cause)));
     return () => {
       current = false;

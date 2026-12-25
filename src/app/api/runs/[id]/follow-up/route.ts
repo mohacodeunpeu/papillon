@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { EngineError, followUp } from "@/lib/server/engine";
+import { EngineError, followUp } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
 
 const bodySchema = z.object({ taskId: z.uuid(), answer: z.enum(["happened", "moved"]) });

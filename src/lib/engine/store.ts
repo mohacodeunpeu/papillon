@@ -30,6 +30,11 @@ export interface Store {
   listTasks(sessionId: string): Promise<SavedTask[]>;
   setTaskDone(sessionId: string, taskId: string, done: boolean): Promise<SavedTask | null>;
 
+  deleteSession(sessionId: string): Promise<void>;
+}
+
+/** The server also keeps count of what Sarvam costs. */
+export interface ServerStore extends Store {
   reserveSpend(request: {
     sessionId: string;
     service: Service;
@@ -37,6 +42,4 @@ export interface Store {
     dailyLimit: number;
     sessionLimit: number;
   }): Promise<boolean>;
-
-  deleteSession(sessionId: string): Promise<void>;
 }

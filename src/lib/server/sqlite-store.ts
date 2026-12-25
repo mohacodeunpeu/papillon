@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Run, SavedTask, ToolName } from "../domain";
-import type { Store, StoredArtifact, StoredRun } from "./store";
+import type { ServerStore, StoredArtifact, StoredRun } from "../engine/store";
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS runs (
@@ -36,7 +36,7 @@ const asTask = (row: Row): SavedTask => ({
   createdAt: String(row.created_at),
 });
 
-export class SqliteStore implements Store {
+export class SqliteStore implements ServerStore {
   private readonly db: DatabaseSync;
 
   constructor(file: string) {

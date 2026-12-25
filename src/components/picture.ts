@@ -4,6 +4,16 @@ import { paintWings, TOP } from "./stage/wings";
 
 const SIZE = 1080;
 
+export function download(name: string, content: Blob): void {
+  const url = URL.createObjectURL(content);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  // Safari starts the download after this function returns, so the address has to live a little longer.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /**
  * A square picture of the butterfly for the user to keep or share.
  * It leaves out what the action was about, because that is private.
@@ -51,10 +61,5 @@ export async function savePicture(receipt: Receipt): Promise<void> {
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("No picture");
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `papillon-${receipt.evidence.sha256.slice(0, 8)}.png`;
-  link.click();
-  URL.revokeObjectURL(url);
+  download(`papillon-${receipt.evidence.sha256.slice(0, 8)}.png`, blob);
 }

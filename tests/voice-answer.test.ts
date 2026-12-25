@@ -5,7 +5,7 @@ import { toRawAction } from "@/lib/planner";
 import { createClient } from "@/lib/sarvam/client";
 import { decide, type Reply } from "@/lib/sarvam/decide";
 import { revise } from "@/lib/sarvam/plan";
-import { answer, startRun } from "@/lib/server/engine";
+import { answer, startRun } from "@/lib/engine/engine";
 import { SqliteStore } from "@/lib/server/sqlite-store";
 
 const NOW = new Date("2026-12-26T09:00:00Z");

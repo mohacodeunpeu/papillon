@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { MIN_SPRINT_SECONDS, type Action, type Check, type Evidence, type SavedTask } from "../domain";
 import { buildIcs, parseIcs } from "../ics";
 import { describeLocal, fromLocal } from "../time";
@@ -30,7 +29,11 @@ function describeDuration(seconds: number): string {
   return [minutes > 0 && `${minutes} min`, (rest > 0 || minutes === 0) && `${rest} s`].filter(Boolean).join(" ");
 }
 
-const sha256 = (content: string) => createHash("sha256").update(content).digest("hex");
+/** Web Crypto, because this file runs on the server and, for the guided demo, in the browser. */
+async function sha256(content: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 /** Performs the approved action. It only writes inside this app and never sends anything. */
 export async function execute(action: Action, context: ExecutionContext): Promise<string> {
@@ -69,7 +72,7 @@ export async function execute(action: Action, context: ExecutionContext): Promis
     runId: context.runId,
     tool: action.tool,
     content,
-    sha256: sha256(content),
+    sha256: await sha256(content),
   });
   return id;
 }
@@ -82,7 +85,7 @@ export async function verify(
 ): Promise<Evidence> {
   const stored = await context.store.getArtifact(context.sessionId, artifactId);
   const content = stored?.content ?? "";
-  const digest = sha256(content);
+  const digest = await sha256(content);
   const checks: Check[] = [
     { label: "Saved and read back", passed: stored !== null && digest === stored.sha256 },
   ];
@@ -108,7 +111,7 @@ export async function verify(
     const { sprint } = context;
     checks.push(
       {
-        label: "Start and end timed by the server",
+        label: "Start and end timed by PAPILLON",
         passed: sprint !== undefined && sprintSeconds(sprint) >= MIN_SPRINT_SECONDS,
       },
       { label: "Your own account is on record", passed: content === JSON.stringify({ ...action, ...sprint }) },

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { EngineError } from "@/lib/server/engine";
+import { EngineError } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
 
 const bodySchema = z.object({ done: z.boolean() });
