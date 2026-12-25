@@ -1,5 +1,6 @@
 import {
   actionSchema,
+  EARLY_MS,
   findBlanks,
   MIN_SPRINT_SECONDS,
   type Action,
@@ -48,6 +49,8 @@ export async function startRun(options: {
   timeZone: string;
   /** Name of the photo or PDF the words came from. */
   source?: string | null;
+  /** The calendar block that this run carries out. */
+  from?: Run["from"];
   /** What the timeline says about where the plan comes from. */
   reading: string;
   propose: (now: Date) => Promise<Proposal>;
@@ -62,6 +65,7 @@ export async function startRun(options: {
     timeZone: options.timeZone,
     intention: options.intention,
     source: options.source ?? null,
+    from: options.from ?? null,
     summary: "",
     tasks: [],
     currentTaskId: null,
@@ -131,9 +135,10 @@ export async function approve(options: {
   taskId: string;
   action: unknown;
   approval?: Approval;
+  site?: string;
   now?: () => Date;
 }): Promise<Run> {
-  const { store, sessionId, runId, taskId } = options;
+  const { store, sessionId, runId, taskId, site } = options;
   const clock = options.now ?? (() => new Date());
   const loaded = await load(store, sessionId, runId);
   const task = proposedTask(loaded.run, taskId);
@@ -156,7 +161,7 @@ export async function approve(options: {
     loaded.version,
   );
   // The user carries out a sprint, so the run stays in EXECUTE until they say it is over.
-  return focus ? stored.run : settle({ store, sessionId, stored, approvedAt, clock });
+  return focus ? stored.run : settle({ store, sessionId, stored, approvedAt, clock, site });
 }
 
 /** EXECUTE to REPORT, or FAILED. The caller must already have claimed the run. */
@@ -166,9 +171,10 @@ async function settle(options: {
   stored: StoredRun;
   approvedAt: Date;
   clock: () => Date;
+  site?: string;
   sprint?: Sprint;
 }): Promise<Run> {
-  const { store, sessionId, approvedAt, clock, sprint } = options;
+  const { store, sessionId, approvedAt, clock, site, sprint } = options;
   let { stored } = options;
   const { id: runId, currentTaskId } = stored.run;
   const task = stored.run.tasks.find((candidate) => candidate.id === currentTaskId);
@@ -181,6 +187,7 @@ async function settle(options: {
     runId,
     timeZone: stored.run.timeZone,
     now: approvedAt,
+    site,
     sprint,
   };
 
@@ -269,7 +276,7 @@ export async function finishSprint(options: {
     { ...stored.run, focus: { ...focus, endedAt } },
     stored.version,
   );
-  return settle({
+  const finished = await settle({
     store,
     sessionId,
     stored: claimed,
@@ -277,6 +284,21 @@ export async function finishSprint(options: {
     clock,
     sprint: { startedAt: focus.startedAt, endedAt, outcome },
   });
+  if (finished.state === "REPORT" && finished.from) await markHappened(store, sessionId, finished.from, endedAt);
+  return finished;
+}
+
+/** The work was done in its own time, so nobody has to be asked whether the block happened. */
+async function markHappened(store: Store, sessionId: string, block: NonNullable<Run["from"]>, at: string) {
+  const stored = await store.getRun(sessionId, block.runId);
+  if (!stored) return;
+  const receipts = stored.run.receipts.map((receipt) =>
+    receipt.taskId === block.taskId && !receipt.followUp
+      ? { ...receipt, followUp: { answer: "happened" as const, at } }
+      : receipt,
+  );
+  // If another tab changed that run at the same moment, the home page simply asks instead.
+  await store.saveRun(sessionId, { ...stored.run, receipts }, stored.version);
 }
 
 /** Leaves a sprint without a receipt. The same move can be offered again. */
@@ -321,32 +343,105 @@ export async function letGo(store: Store, sessionId: string, runId: string): Pro
   await save(store, sessionId, { ...run, tasks, currentTaskId: null }, version);
 }
 
-/** When a calendar block is over, or null if the task is not a finished calendar block. */
-function blockEnd(run: Run, taskId: string): Date | null {
+/** The calendar block that a finished task reserved, or null if it did not reserve one. */
+function blockOf(run: Run, taskId: string) {
   const task = run.tasks.find((candidate) => candidate.id === taskId);
   if (task?.status !== "done" || task.action.tool !== "create_event") return null;
   const start = fromLocal(task.action.startLocal, run.timeZone);
-  return start && new Date(start.getTime() + task.action.durationMinutes * 60_000);
+  return start && { task, action: task.action, start, end: new Date(start.getTime() + task.action.durationMinutes * 60_000) };
 }
 
-/** What the home page brings back: moves on hold, and blocks whose time has passed. */
+/** The run that is already carrying out a block, unless it was set aside. */
+const carriedOutBy = (runs: Run[], taskId: string) =>
+  runs.find(
+    (run) => run.from?.taskId === taskId && run.tasks.some((task) => WAITING.has(task.status)),
+  );
+
+/** What the home page brings back: moves on hold, blocks whose time has come, and blocks whose time has passed. */
 export function openWork(runs: Run[], now: Date): OpenWork {
+  const blocks = runs.flatMap((run) =>
+    run.receipts.flatMap((receipt) => {
+      const block = receipt.followUp || carriedOutBy(runs, receipt.taskId) ? null : blockOf(run, receipt.taskId);
+      return block ? [{ ...block, about: { runId: run.id, taskId: receipt.taskId, mode: run.mode, title: block.action.title } }] : [];
+    }),
+  );
   return {
     held: runs.flatMap((run) => {
       const waiting = run.tasks.filter((task) => WAITING.has(task.status));
       const first = waiting.find((task) => task.id === run.currentTaskId) ?? waiting[0];
       return first ? [{ runId: run.id, mode: run.mode, title: first.title, waiting: waiting.length }] : [];
     }),
-    due: runs.flatMap((run) =>
-      run.receipts.flatMap((receipt) => {
-        const end = receipt.followUp ? null : blockEnd(run, receipt.taskId);
-        const action = run.tasks.find((task) => task.id === receipt.taskId)?.action;
-        return end && end <= now && action?.tool === "create_event"
-          ? [{ runId: run.id, taskId: receipt.taskId, mode: run.mode, title: action.title, startLocal: action.startLocal }]
-          : [];
-      }),
-    ),
+    due: blocks
+      .filter(({ end }) => end <= now)
+      .map(({ about, action }) => ({ ...about, startLocal: action.startLocal })),
+    soon: blocks
+      .filter(({ start, end }) => end > now && start.getTime() < now.getTime() + 86_400_000)
+      .sort((a, b) => a.start.getTime() - b.start.getTime())
+      .map(({ about, action, start, end }) => ({
+        ...about,
+        startsAt: start.toISOString(),
+        endsAt: end.toISOString(),
+        minutes: action.durationMinutes,
+      })),
   };
+}
+
+/**
+ * The time of a calendar block has come, so its work is offered as a focus sprint. The plan is
+ * built from the block that the user approved. No model is asked, and the sprint still needs its yes.
+ */
+export async function begin(options: {
+  store: Store;
+  sessionId: string;
+  runId: string;
+  taskId: string;
+  now?: () => Date;
+}): Promise<Run> {
+  const { store, sessionId, runId, taskId } = options;
+  const now = (options.now ?? (() => new Date()))();
+  const { run } = await load(store, sessionId, runId);
+  const block = blockOf(run, taskId);
+  const receipt = run.receipts.find((candidate) => candidate.taskId === taskId);
+  if (!block || !receipt || receipt.followUp) throw new EngineError("There is nothing to start for that one.", 409);
+  if (block.start.getTime() - EARLY_MS > now.getTime()) throw new EngineError("That time has not come yet.", 409);
+  if (block.end <= now) throw new EngineError("That time has passed. Move it to a new one.", 409);
+  // A second tap comes back to the same sprint.
+  const already = carriedOutBy(await store.listRuns(sessionId), taskId);
+  if (already) return already;
+
+  const { task, action } = block;
+  const left = Math.ceil((block.end.getTime() - Math.max(now.getTime(), block.start.getTime())) / 60_000);
+  return startRun({
+    store,
+    sessionId,
+    mode: run.mode,
+    intention: run.intention,
+    source: run.source,
+    from: { runId, taskId },
+    timeZone: run.timeZone,
+    reading: "The time you reserved has come",
+    propose: async () => ({
+      summary: run.summary,
+      tasks: [
+        {
+          title: action.title,
+          intent: task.intent,
+          reason: "This is the time you set aside for it.",
+          urgency: 5,
+          impact: task.impact,
+          effort_minutes: left,
+          deadline: "",
+          action: toRawAction({
+            tool: "focus_sprint",
+            title: action.title,
+            durationMinutes: Math.max(5, Math.min(60, left)),
+            notes: action.notes,
+          }),
+        },
+      ],
+    }),
+    now: options.now,
+  });
 }
 
 /**
@@ -365,12 +460,11 @@ export async function followUp(options: {
   const now = (options.now ?? (() => new Date()))();
   const { run, version } = await load(store, sessionId, runId);
   const receipt = run.receipts.find((candidate) => candidate.taskId === taskId);
-  const task = run.tasks.find((candidate) => candidate.id === taskId);
-  const end = blockEnd(run, taskId);
-  if (!receipt || receipt.followUp || !end || task?.action.tool !== "create_event") {
+  const block = blockOf(run, taskId);
+  if (!receipt || receipt.followUp || !block) {
     throw new EngineError("There is nothing to answer for that one.", 409);
   }
-  if (end > now) throw new EngineError("That time has not passed yet.", 409);
+  if (block.end > now) throw new EngineError("That time has not passed yet.", 409);
 
   const answered: Run = {
     ...run,
@@ -381,7 +475,7 @@ export async function followUp(options: {
   const saved = await save(store, sessionId, answered, version);
   if (answer === "happened") return saved.run;
 
-  const { action } = task;
+  const { task, action } = block;
   const today = toLocal(now, run.timeZone).slice(0, 10);
   const startLocal = [0, 1, 2]
     .map((days) => `${addDays(today, days)}${action.startLocal.slice(10)}`)
@@ -453,6 +547,7 @@ export async function answer(options: {
   taskId: string;
   action: unknown;
   words: string;
+  site?: string;
   decide: (words: string, action: Action) => Promise<Decision>;
   revise: (words: string, action: Action, timeZone: string) => Promise<Action>;
   now?: () => Date;
@@ -477,6 +572,7 @@ export async function answer(options: {
           taskId,
           action: shown.data,
           approval: { method: "voice", words, probability },
+          site: options.site,
           now: options.now,
         }),
       };

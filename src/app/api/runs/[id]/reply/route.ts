@@ -6,7 +6,7 @@ import { createClient } from "@/lib/sarvam/client";
 import { decide } from "@/lib/sarvam/decide";
 import { MAX_OUTPUT_TOKENS, revise } from "@/lib/sarvam/plan";
 import { answer, EngineError } from "@/lib/engine/engine";
-import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
+import { getStore, readJson, respond, sessionFor, siteOf } from "@/lib/server/http";
 
 export const maxDuration = 60;
 
@@ -31,6 +31,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       store,
       sessionId,
       runId: (await params).id,
+      site: siteOf(request),
       ...body.data,
       decide: async (words, action) => {
         await reserve(store, sessionId, "decision", estimate.decision(size));

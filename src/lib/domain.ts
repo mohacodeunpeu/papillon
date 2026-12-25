@@ -115,7 +115,20 @@ export interface OpenWork {
   held: { runId: string; mode: RunMode; title: string; waiting: number }[];
   /** Calendar blocks that are over and have no answer yet. */
   due: { runId: string; taskId: string; mode: RunMode; title: string; startLocal: string }[];
+  /** Calendar blocks of the next day that have not ended, soonest first. */
+  soon: {
+    runId: string;
+    taskId: string;
+    mode: RunMode;
+    title: string;
+    startsAt: string;
+    endsAt: string;
+    minutes: number;
+  }[];
 }
+
+/** How long before its start a block can already be started. Calendars often remind people half an hour early. */
+export const EARLY_MS = 30 * 60_000;
 
 export interface Receipt {
   id: string;
@@ -142,6 +155,8 @@ export interface Run {
   intention: string;
   /** Name of the photo or PDF the plan was made from. The file itself is not kept. */
   source?: string | null;
+  /** The calendar block this run carries out, when its time has come. */
+  from?: { runId: string; taskId: string } | null;
   summary: string;
   tasks: Task[];
   currentTaskId: string | null;
