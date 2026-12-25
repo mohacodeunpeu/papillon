@@ -91,7 +91,7 @@ Functions run in Mumbai (`vercel.json`), so choose a database region close to it
 
 ```bash
 npm run typecheck && npm run lint && npm test && npm run build
-npm run benchmark            # 20 requests against the real API, writes BENCHMARKS.md
+npm run benchmark -- https://your-site.vercel.app    # 20 requests to a deployed site, writes BENCHMARKS.md
 npm run check:site -- https://your-site.vercel.app   # one full journey on a deployed site, writes docs/LIVE_CHECK.md
 ```
 
