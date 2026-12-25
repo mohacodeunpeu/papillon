@@ -1,0 +1,82 @@
+import { PGlite } from "@electric-sql/pglite";
+import { describe, expect, it } from "vitest";
+import { demoProposal } from "@/lib/demo";
+import type { Run } from "@/lib/domain";
+import { approve, startRun } from "@/lib/server/engine";
+import { PostgresStore } from "@/lib/server/postgres-store";
+import { SqliteStore } from "@/lib/server/sqlite-store";
+import type { Store } from "@/lib/server/store";
+
+const ZONE = "Europe/Paris";
+const receipts = async (store: Store, sessionId: string) =>
+  (await store.listRuns(sessionId)).flatMap((run) => run.receipts);
+
+function postgresStore(): Store {
+  const database = new PGlite();
+  return new PostgresStore(async (sql, params) => (await database.query<Record<string, unknown>>(sql, params)).rows);
+}
+
+// The same contract for both databases. PGlite is real Postgres compiled to WebAssembly.
+describe.each([
+  ["SQLite", () => new SqliteStore(":memory:") as Store],
+  ["Postgres", postgresStore],
+])("%s store", (_, open) => {
+  const start = (store: Store, sessionId = "a"): Promise<Run> =>
+    startRun({
+      store,
+      sessionId,
+      mode: "demo",
+      reading: "test",
+      intention: "help",
+      timeZone: ZONE,
+      propose: async (now) => demoProposal(now, ZONE),
+    });
+
+  it("runs a journey, isolates sessions and erases one of them", async () => {
+    const store = open();
+    const run = await start(store);
+    await start(store, "b");
+    const done = await approve({
+      store,
+      sessionId: "a",
+      runId: run.id,
+      taskId: run.currentTaskId!,
+      action: run.tasks[0]!.action,
+    });
+    expect(done.state).toBe("REPORT");
+    expect(await receipts(store, "a")).toHaveLength(1);
+    expect(await store.getRun("b", run.id)).toBeNull();
+    expect(await store.getArtifact("b", done.receipts[0]!.evidence.artifactId)).toBeNull();
+
+    await store.deleteSession("a");
+    expect(await store.getRun("a", run.id)).toBeNull();
+    expect(await receipts(store, "a")).toEqual([]);
+  });
+
+  it("lets only one of two writers win", async () => {
+    const store = open();
+    const run = await start(store);
+    const results = await Promise.all([store.saveRun("a", run, 1), store.saveRun("a", run, 1)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("updates a saved task for its owner only", async () => {
+    const store = open();
+    await store.putTask("a", { id: "t", title: "T", notes: "", done: false, createdAt: "2026-12-25" });
+    expect(await store.setTaskDone("b", "t", true)).toBeNull();
+    expect(await store.setTaskDone("a", "t", true)).toMatchObject({ done: true });
+    expect(await store.listTasks("a")).toEqual([
+      { id: "t", title: "T", notes: "", done: true, createdAt: "2026-12-25" },
+    ]);
+  });
+
+  it("holds both spending caps under parallel requests", async () => {
+    const store = open();
+    const spend = (sessionId: string) =>
+      store.reserveSpend({ sessionId, service: "tts", inr: 1, dailyLimit: 5, sessionLimit: 3 });
+    const a = await Promise.all(Array.from({ length: 6 }, () => spend("a")));
+    expect(a.filter(Boolean)).toHaveLength(3);
+    const b = await Promise.all(Array.from({ length: 6 }, () => spend("b")));
+    expect(b.filter(Boolean)).toHaveLength(2);
+  });
+});

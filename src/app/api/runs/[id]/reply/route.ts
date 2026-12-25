@@ -1,0 +1,48 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { revisionPrompt } from "@/lib/planner";
+import { estimate, reserve } from "@/lib/sarvam/budget";
+import { createClient } from "@/lib/sarvam/client";
+import { decide } from "@/lib/sarvam/decide";
+import { MAX_OUTPUT_TOKENS, revise } from "@/lib/sarvam/plan";
+import { answer, EngineError } from "@/lib/server/engine";
+import { getStore, readJson, respond, sessionFor } from "@/lib/server/http";
+
+export const maxDuration = 60;
+
+const bodySchema = z.object({
+  taskId: z.uuid(),
+  action: z.unknown(),
+  words: z.string().trim().min(1).max(600),
+});
+
+/** A spoken answer to "Shall I do it?": yes, no, or a change to the prepared action. */
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  return respond(async () => {
+    const sessionId = await sessionFor(request);
+    const body = bodySchema.safeParse(await readJson(request));
+    if (!body.success) throw new EngineError("Your answer was not received. Try again.", 400);
+    const store = getStore();
+    const client = createClient();
+    // One token per character is a safe over-estimate.
+    const size = JSON.stringify(body.data).length + 1500;
+
+    const result = await answer({
+      store,
+      sessionId,
+      runId: (await params).id,
+      ...body.data,
+      decide: async (words, action) => {
+        await reserve(store, sessionId, "decision", estimate.decision(size));
+        return decide(client, words, action);
+      },
+      revise: async (words, action, timeZone) => {
+        const now = new Date();
+        const input = revisionPrompt(now, timeZone).length + size;
+        await reserve(store, sessionId, "chat", estimate.chat(input, MAX_OUTPUT_TOKENS));
+        return revise(client, action, words, now, timeZone);
+      },
+    });
+    return NextResponse.json(result);
+  });
+}

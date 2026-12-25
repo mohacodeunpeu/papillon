@@ -1,0 +1,262 @@
+import { deflateSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { demoProposal } from "@/lib/demo";
+import { reserve } from "@/lib/sarvam/budget";
+import { createClient } from "@/lib/sarvam/client";
+import { planningInput, propose, readProgress, type PlanProgress } from "@/lib/sarvam/plan";
+import { plainText, readDocument } from "@/lib/sarvam/read-document";
+import { speak } from "@/lib/sarvam/speak";
+import { transcribe } from "@/lib/sarvam/transcribe";
+import { countPages } from "@/lib/server/pdf";
+import { SqliteStore } from "@/lib/server/sqlite-store";
+
+// These tests drive the real SDK against a fake network. They prove the request contract and the
+// error handling, not that Sarvam answers. scripts/check-sarvam.ts does that with a real key.
+
+const NOW = new Date("2026-12-26T09:00:00Z");
+const ZONE = "Europe/Paris";
+
+interface Call {
+  url: string;
+  headers: Headers;
+  body: unknown;
+}
+
+function network(...replies: { status?: number; json?: unknown; stream?: BodyInit }[]) {
+  const calls: Call[] = [];
+  const impl = (async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), headers: new Headers(init?.headers), body: init?.body });
+    const reply = replies[Math.min(calls.length, replies.length) - 1]!;
+    if (reply.stream !== undefined) {
+      return new Response(reply.stream, { headers: { "Content-Type": "text/event-stream" } });
+    }
+    return Response.json(reply.json, { status: reply.status ?? 200 });
+  }) as typeof fetch;
+  return { calls, client: createClient(impl) };
+}
+
+const chat = (content: string | null) => ({
+  id: "c1",
+  object: "chat.completion",
+  created: 1,
+  model: "sarvam-105b",
+  choices: [{ index: 0, finish_reason: content ? "stop" : "length", message: { role: "assistant", content } }],
+});
+const json = (call: Call | undefined) => JSON.parse(String(call?.body)) as Record<string, unknown>;
+
+beforeEach(() => vi.stubEnv("SARVAM_API_KEY", "test-key-not-real"));
+afterEach(() => vi.unstubAllEnvs());
+
+describe("Saaras v4", () => {
+  const audio = new File([new Uint8Array(8)], "speech.webm", { type: "audio/webm" });
+
+  it("sends the documented request", async () => {
+    const { client, calls } = network({ json: { request_id: "r", transcript: " Hello ", language_code: "en-IN" } });
+    expect(await transcribe(client, audio)).toBe("Hello");
+    expect(calls[0]!.url).toBe("https://api.sarvam.ai/speech-to-text");
+    expect(calls[0]!.headers.get("api-subscription-key")).toBe("test-key-not-real");
+  });
+
+  it("reports silence", async () => {
+    const { client } = network({ json: { request_id: "r", transcript: "", language_code: null } });
+    await expect(transcribe(client, audio)).rejects.toMatchObject({ code: "no_speech" });
+  });
+});
+
+describe("Sarvam 105B", () => {
+  it("asks for a strict schema and returns the validated proposal", async () => {
+    const proposal = demoProposal(NOW, ZONE);
+    const { client, calls } = network({ json: chat(JSON.stringify(proposal)) });
+    expect(await propose(client, "help", NOW, ZONE)).toEqual(proposal);
+    expect(calls[0]!.url).toBe("https://api.sarvam.ai/v2/chat/completions");
+    expect(json(calls[0])).toMatchObject({
+      model: "sarvam-105b",
+      reasoning_effort: "low",
+      max_tokens: 4096,
+      response_format: { type: "json_schema", json_schema: { strict: true } },
+    });
+  });
+
+  it("retries once without reasoning when no JSON came back", async () => {
+    const { client, calls } = network(
+      { json: chat(null) },
+      { json: chat(JSON.stringify(demoProposal(NOW, ZONE))) },
+    );
+    await propose(client, "help", NOW, ZONE);
+    expect(calls).toHaveLength(2);
+    expect(json(calls[1])).toHaveProperty("reasoning_effort", null);
+  });
+
+  it("gives up after two unusable answers", async () => {
+    const { client, calls } = network({ json: chat('{"tasks":[]}') });
+    await expect(propose(client, "help", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe("Sarvam 105B, read while it writes", () => {
+  const proposal = demoProposal(NOW, ZONE);
+  const sse = (text: string) =>
+    `${(text.match(/[^]{1,40}/g) ?? [])
+      .map((content) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`)
+      .join("")}data: [DONE]\n\n`;
+
+  it("reports the summary and each task title as they arrive", async () => {
+    const { client, calls } = network({ stream: sse(JSON.stringify(proposal)) });
+    const seen: PlanProgress[] = [];
+    expect(await propose(client, "help", NOW, ZONE, (progress) => seen.push(progress))).toEqual(proposal);
+    expect(json(calls[0])).toMatchObject({ stream: true, model: "sarvam-105b" });
+    expect(seen).toContainEqual({ summary: proposal.summary, titles: [] });
+    expect(seen.at(-1)).toEqual({ summary: proposal.summary, titles: proposal.tasks.map((task) => task.title) });
+  });
+
+  it("falls back to a plain request when the stream is cut", async () => {
+    const { client, calls } = network(
+      { stream: sse(JSON.stringify(proposal).slice(0, 300)) },
+      { json: chat(JSON.stringify(proposal)) },
+    );
+    expect(await propose(client, "help", NOW, ZONE, () => undefined)).toEqual(proposal);
+    expect(json(calls[1])).toMatchObject({ stream: false, reasoning_effort: null });
+  });
+
+  it("falls back to a plain request when streaming is refused or the connection drops", async () => {
+    const dropped = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sse('{"summary":"Half').replace("data: [DONE]\n\n", "")));
+        controller.error(new TypeError("terminated"));
+      },
+    });
+    for (const broken of [{ status: 400, json: { error: { message: "x", code: "y" } } }, { stream: dropped }]) {
+      const { client, calls } = network(broken, { json: chat(JSON.stringify(proposal)) });
+      expect(await propose(client, "help", NOW, ZONE, () => undefined)).toEqual(proposal);
+      expect(calls).toHaveLength(2);
+    }
+  });
+
+  it("does not spend a second request on a refused key", async () => {
+    const { client, calls } = network({ status: 403, json: { error: { message: "x", code: "y" } } });
+    await expect(propose(client, "help", NOW, ZONE, () => undefined)).rejects.toMatchObject({ code: "auth" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("maps an error before the first token", async () => {
+    const { client } = network({ status: 402, json: { error: { message: "x", code: "y", request_id: "r" } } });
+    await expect(propose(client, "help", NOW, ZONE, () => undefined)).rejects.toMatchObject({ code: "credits" });
+  });
+
+  it("does not mistake an action title or an unfinished string for a task", () => {
+    expect(readProgress('{"summary":"A \\"big\\" week","tasks":[{"title":"One","action":{"title":"No"}},{"title":"Tw')).toEqual({
+      summary: 'A "big" week',
+      titles: ["One"],
+    });
+  });
+
+  it("marks the text of a photo as a document", () => {
+    expect(planningInput("Deal with this", "Due 3 January")).toContain("<document>\nDue 3 January\n</document>");
+  });
+});
+
+describe("Document AI", () => {
+  const photo = new File([new Uint8Array(8)], "document.jpg", { type: "image/jpeg" });
+  const status = (value: string) => ({
+    json: { job_id: "j1", status: value, usage: {}, created_at: "", updated_at: "", documents: [] },
+  });
+  const accepted = { json: { job_id: "j1", status: "pending", run_id: "r1" } };
+  const result = (blocks: unknown[]) => ({
+    json: { type: "digitise", job_id: "j1", status: "completed", usage: {}, documents: [{ pages: [{ page_num: 1, blocks }] }] },
+  });
+  const quick = { pollMs: 1, deadlineMs: 500 };
+
+  it("submits, waits, and returns the text in reading order", async () => {
+    const { client, calls } = network(
+      accepted,
+      status("running"),
+      status("completed"),
+      result([
+        { text: "<table><tr><td>Total</td><td>84.20</td></tr></table>", reading_order: 2 },
+        { text: "Northlight Energy", reading_order: 1 },
+      ]),
+    );
+    expect(await readDocument(client, photo, quick)).toBe("Northlight Energy\nTotal | 84.20");
+    expect(calls).toHaveLength(4);
+    expect(calls[0]!.headers.get("api-subscription-key")).toBe("test-key-not-real");
+    expect(calls[1]!.url).toContain("j1");
+  });
+
+  it.each([
+    ["a rejected job", [accepted, status("rejected")], "unreadable"],
+    ["an empty page", [accepted, status("completed"), result([])], "unreadable"],
+    ["a job that never ends", [accepted, status("running")], "timeout"],
+  ])("reports %s", async (_, replies, code) => {
+    const { client } = network(...replies);
+    await expect(readDocument(client, photo, { pollMs: 1, deadlineMs: 20 })).rejects.toMatchObject({ code });
+  });
+
+  it("turns markup into words", () => {
+    expect(plainText("<p>Tom &amp; Co</p><p>Pay&nbsp;now</p>")).toBe("Tom & Co\nPay now");
+  });
+
+  it("counts PDF pages, also in compressed files, and refuses to guess", () => {
+    expect(countPages(Buffer.from("%PDF-1.4 /Type /Pages /Type /Page /Type/Page"))).toBe(2);
+    const packed = deflateSync(Buffer.from("<</Type/Page>> <</Type /Page /Parent 1 0 R>> <</Type/Page>>"));
+    const file = Buffer.concat([
+      Buffer.from("%PDF-1.7 1 0 obj <</Type/ObjStm/Filter/FlateDecode>> stream\r\n"),
+      packed,
+      Buffer.from("\r\nendstream"),
+    ]);
+    expect(countPages(file)).toBe(3);
+    expect(countPages(Buffer.from("%PDF-1.7"))).toBe(Infinity);
+  });
+});
+
+describe("Bulbul v4 Flash", () => {
+  it("sets the model explicitly and decodes the audio", async () => {
+    const { client, calls } = network({ json: { request_id: "r", audios: [Buffer.from("mp3").toString("base64")] } });
+    expect((await speak(client, "Done.")).toString()).toBe("mp3");
+    expect(calls[0]!.url).toBe("https://api.sarvam.ai/text-to-speech");
+    expect(json(calls[0])).toMatchObject({ model: "bulbul:v4-flash", language_code: "en-IN" });
+  });
+});
+
+describe("API errors", () => {
+  it.each([
+    [400, "bad_request"],
+    [402, "credits"],
+    [403, "auth"],
+    [429, "rate_limited"],
+    [500, "unavailable"],
+    [503, "unavailable"],
+  ])("maps %i to %s without leaking details", async (status, code) => {
+    const { client } = network({
+      status,
+      json: { error: { message: "internal detail", code: "x", request_id: "r" } },
+    });
+    const failure = await speak(client, "Hi").catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code });
+    expect((failure as Error).message).not.toContain("internal detail");
+  });
+
+  it("maps a dropped connection", async () => {
+    const client = createClient((async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch);
+    await expect(speak(client, "Hi")).rejects.toMatchObject({ code: "unavailable" });
+  });
+
+  it("refuses to start without a key", () => {
+    vi.stubEnv("SARVAM_API_KEY", "");
+    expect(() => createClient()).toThrow(expect.objectContaining({ code: "not_configured" }));
+  });
+});
+
+describe("budget", () => {
+  it("stops at the session cap and at the daily cap", async () => {
+    vi.stubEnv("SARVAM_SESSION_BUDGET_INR", "2");
+    vi.stubEnv("SARVAM_DAILY_BUDGET_INR", "3");
+    const store = new SqliteStore(":memory:");
+    await reserve(store, "a", "tts", 1.5);
+    await expect(reserve(store, "a", "tts", 1)).rejects.toMatchObject({ code: "budget" });
+    await reserve(store, "b", "tts", 1.5);
+    await expect(reserve(store, "c", "tts", 0.5)).rejects.toMatchObject({ code: "budget" });
+  });
+});
