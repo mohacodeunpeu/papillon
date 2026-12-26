@@ -31,7 +31,7 @@ These screens come from the guided demo: a scripted plan, real actions.
 
 - **Reserve the time**: a calendar block with an agenda, as an `.ics` file
 - **Write the reply**: the full text, for you to send
-- **Write the document**: a preparation sheet, an outline, a letter
+- **Write the document**: a preparation sheet, an outline, a checklist
 - **Stay with you**: a focus sprint for work only you can do. The server times it, and you say what you got done
 - **Save a task**: when nothing else moves it forward
 
@@ -78,7 +78,7 @@ Set up for Vercel.
 2. In the project's Storage tab, add Supabase or Neon. PAPILLON reads the `DATABASE_URL` or `POSTGRES_URL` that they set, and creates its own tables.
 3. Redeploy, because a running deployment does not see new variables.
 
-Functions run in Mumbai (`vercel.json`), so choose a database region close to it. Spending stops at `SARVAM_DAILY_BUDGET_INR`, 60 rupees a day by default.
+Functions run in Mumbai (`vercel.json`), so choose a database region close to it. Spending stops at `SARVAM_DAILY_BUDGET_INR`, 60 rupees a day by default. A Vercel preview stops at half of that, so tests cannot use up the budget of the public site.
 
 ## Check it
 

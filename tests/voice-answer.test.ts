@@ -6,6 +6,7 @@ import { decide, type Reply } from "@/lib/sarvam/decide";
 import { revise } from "@/lib/sarvam/plan";
 import { answer, startRun } from "@/lib/engine/engine";
 import { SqliteStore } from "@/lib/server/sqlite-store";
+import { streamed } from "./stream";
 
 const NOW = new Date("2026-12-26T09:00:00Z");
 const ZONE = "Europe/Paris";
@@ -17,13 +18,14 @@ const ACTION: Action = {
   notes: "",
 };
 
-function network(json: unknown) {
+/** `reply` is JSON, or a string that arrives as a stream. */
+function network(reply: unknown) {
   const bodies: Record<string, unknown>[] = [];
   const urls: string[] = [];
   const client = createClient((async (input: string | URL | Request, init?: RequestInit) => {
     urls.push(String(input));
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return Response.json(json);
+    return typeof reply === "string" ? streamed(reply) : Response.json(reply);
   }) as typeof fetch);
   return { client, bodies, urls };
 }
@@ -57,6 +59,15 @@ describe("Sarvam Prism decision", () => {
     },
   );
 
+  it("needs less certainty for a change, which executes nothing, than for a yes or a no", async () => {
+    const replyAt = async (choice: Reply, probability: number) =>
+      (await decide(network(prism(choice, probability)).client, "Six in the evening", ACTION)).reply;
+    expect(await replyAt("change", 0.7)).toBe("change");
+    expect(await replyAt("change", 0.55)).toBe("unclear");
+    expect(await replyAt("approve", 0.7)).toBe("unclear");
+    expect(await replyAt("skip", 0.7)).toBe("unclear");
+  });
+
   it("rejects an answer outside the schema", async () => {
     const { client } = network({ model: "sarvam-prism", answers: {} });
     await expect(decide(client, "yes", ACTION)).rejects.toMatchObject({ code: "bad_response" });
@@ -64,16 +75,8 @@ describe("Sarvam Prism decision", () => {
 });
 
 describe("spoken change", () => {
-  const chat = (action: unknown) => ({
-    id: "c",
-    object: "chat.completion",
-    created: 1,
-    model: "sarvam-105b",
-    choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(action) } }],
-  });
-
   const changes = (...changed: [field: string, value: string][]) =>
-    chat({ changes: changed.map(([field, value]) => ({ field, value })) });
+    JSON.stringify({ changes: changed.map(([field, value]) => ({ field, value })) });
 
   it("returns the edited action", async () => {
     const { client, bodies } = network(changes(["start_local", "2026-12-27T18:00"]));
@@ -93,19 +96,92 @@ describe("spoken change", () => {
 
   it("asks once more when the text came back unchanged", async () => {
     const reasoning: unknown[] = [];
+    let lastMessage = "";
     const client = createClient((async (_url: string, init: RequestInit) => {
-      reasoning.push(JSON.parse(init.body as string).reasoning_effort);
-      return Response.json(changes(["title", reasoning.length === 1 ? ACTION.title : "Preparation"]));
+      const body = JSON.parse(init.body as string) as { reasoning_effort: unknown; messages: { content: string }[] };
+      reasoning.push(body.reasoning_effort);
+      lastMessage = body.messages.at(-1)!.content;
+      return streamed(
+        reasoning.length === 1
+          ? changes(["title", ACTION.title])
+          : JSON.stringify({ field: "title", versions: [ACTION.title, "Preparation", "Get ready"] }),
+      );
     }) as typeof fetch);
     expect(await revise(client, ACTION, "a clearer title", NOW, ZONE)).toEqual({ ...ACTION, title: "Preparation" });
     // Quick first, then with some thought.
     expect(reasoning).toEqual([null, "low"]);
+    expect(lastMessage).toContain("nothing changed");
   });
 
-  it("turns a number nobody said into a blank", async () => {
+  it("does not take a longer text for a shorter one", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan request", body: "Hello" };
+    const bodies: string[] = [];
+    const client = createClient((async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return streamed(
+        bodies.length === 1
+          ? changes(["subject", "A request for a payment plan"])
+          : JSON.stringify({ field: "subject", versions: ["Payment plan requests", "Payment plan", "Plan"] }),
+      );
+    }) as typeof fetch);
+    expect(await revise(client, letter, "Make the subject shorter", NOW, ZONE)).toEqual({ ...letter, subject: "Payment plan" });
+    // The second request names the line, its size and a limit, and can only answer with that field.
+    expect(bodies[1]).toContain('subject is now \\"Payment plan request\\". That is 3 words.');
+    expect(bodies[1]).toContain("each with at most 2 words");
+    expect(bodies[1]).toContain('"enum":["subject"]');
+  });
+
+  it("does not count one shorter line when another one grew", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan request", body: "Hello" };
+    const { client } = network(changes(["subject", "Payment plan"], ["body", "Hello and good morning"]));
+    await expect(revise(client, letter, "make it shorter", NOW, ZONE)).rejects.toMatchObject({ code: "bad_revision" });
+  });
+
+  it("wants a clearly shorter text, and takes a slightly shorter one only when there is no other", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan request for account 5520-118", body: "Hello" };
+    const slight = "Payment plan request, account 5520-118";
+    const revised = async (...versions: string[]) => {
+      let request = 0;
+      const client = createClient((async () =>
+        streamed((request += 1) === 1 ? changes(["subject", slight]) : JSON.stringify({ field: "subject", versions }))) as typeof fetch);
+      return (await revise(client, letter, "Make the subject shorter", NOW, ZONE)) as { subject: string };
+    };
+    expect((await revised("...", "Payment plan, 5520-118")).subject).toBe("Payment plan, 5520-118");
+    expect((await revised("...", "—")).subject).toBe(slight);
+  });
+
+  it("asks again when a number was copied wrong", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan for account 5520-118", body: "Hello" };
+    const bodies: string[] = [];
+    const client = createClient((async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return streamed(
+        bodies.length === 1
+          ? changes(["subject", "Account 5520-112"])
+          : JSON.stringify({ field: "subject", versions: ["Plan, account 5520-112", "Account 5520-118", "Payment plan"] }),
+      );
+    }) as typeof fetch);
+    expect(await revise(client, letter, "Make the subject shorter", NOW, ZONE)).toEqual({ ...letter, subject: "Account 5520-118" });
+    expect(bodies[1]).toContain("5520-112 is not in the action");
+  });
+
+  it("falls back to a plain request when the stream breaks", async () => {
+    const streams: unknown[] = [];
+    const client = createClient((async (_url: string, init: RequestInit) => {
+      const { stream } = JSON.parse(String(init.body)) as { stream: boolean };
+      streams.push(stream);
+      if (stream) return streamed('{"changes": [{"fi');
+      const message = { role: "assistant", content: changes(["title", "Preparation"]) };
+      return Response.json({ id: "c", object: "chat.completion", created: 1, model: "sarvam-105b", choices: [{ index: 0, finish_reason: "stop", message }] });
+    }) as typeof fetch);
+    expect(await revise(client, ACTION, "a clearer title", NOW, ZONE)).toEqual({ ...ACTION, title: "Preparation" });
+    expect(streams).toEqual([true, false]);
+  });
+
+  it("turns a number nobody said into a blank when the second try is no better", async () => {
     const letter: Action = { tool: "draft_reply", to: "", subject: "Account 5520-118", body: "Hello" };
     const { client } = network(changes(["subject", "About 5520-112"]));
-    expect(await revise(client, letter, "shorter subject", NOW, ZONE)).toEqual({ ...letter, subject: "About [5520-112 ?]" });
+    expect(await revise(client, letter, "name my account in the subject", NOW, ZONE)).toEqual({ ...letter, subject: "About [5520-112 ?]" });
   });
 
   it.each([

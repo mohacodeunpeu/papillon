@@ -1,14 +1,15 @@
 import { deflateSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoProposal } from "@/lib/demo";
-import { reserve } from "@/lib/sarvam/budget";
+import { estimate, meter, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
-import { planningInput, propose, readProgress, type PlanProgress } from "@/lib/sarvam/plan";
+import { planningInput, propose, readProgress, runsAway, type PlanProgress } from "@/lib/sarvam/plan";
 import { plainText, readDocument } from "@/lib/sarvam/read-document";
 import { speak } from "@/lib/sarvam/speak";
 import { transcribe } from "@/lib/sarvam/transcribe";
 import { countPages } from "@/lib/server/pdf";
 import { SqliteStore } from "@/lib/server/sqlite-store";
+import { sse } from "./stream";
 
 // These tests drive the real SDK against a fake network. They prove the request contract and the
 // error handling, not that Sarvam answers. scripts/check-sarvam.ts does that with a real key.
@@ -115,10 +116,49 @@ describe("Sarvam 105B", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("gives up after two unusable answers", async () => {
+  it("gives up after three unusable answers", async () => {
     const { client, calls } = network({ json: chat('{"tasks":[]}') });
     await expect(propose(client, "help", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("asks again when a letter greets the person who signs it", async () => {
+    const letter = (greeting: string) => {
+      const [first] = demoProposal(NOW, ZONE).tasks;
+      const body = `${greeting}\n\nCould I pay in three parts?\n\nThank you,\nSam Rivers`;
+      return { summary: "A bill.", tasks: [{ ...first!, action: { ...first!.action, tool: "draft_reply" as const, subject: "Bill", body } }] };
+    };
+    const { client, calls } = network(
+      { json: chat(JSON.stringify(letter("Dear Sam Rivers,"))) },
+      { json: chat(JSON.stringify(letter("Dear Northlight Energy,"))) },
+    );
+    expect(await propose(client, "I'm Sam Rivers", NOW, ZONE)).toEqual(letter("Dear Northlight Energy,"));
+    expect(String(calls[1]!.body)).toContain("The letter from Sam Rivers also greets Sam Rivers");
+  });
+
+  it("asks again when a letter repeats the question of the bill, but not one the user asked", async () => {
+    const reply = demoProposal(NOW, ZONE).tasks.find(({ action }) => action.tool === "draft_reply")!;
+    const letter = (body: string) => ({ summary: "A bill", tasks: [{ ...reply, action: { ...reply.action, body } }] });
+    const [asks, says] = [letter("Can you not pay everything at once?"), letter("I cannot pay everything at once.")];
+    const replies = [{ json: chat(JSON.stringify(asks)) }, { json: chat(JSON.stringify(says)) }];
+
+    const copied = network(...replies);
+    expect(await propose(copied.client, planningInput("Help me", "Can you not pay everything at once?"), NOW, ZONE)).toEqual(says);
+    expect(String(copied.calls[1]!.body)).toContain("Give the user's own answer instead");
+
+    const own = network(...replies);
+    expect(await propose(own.client, planningInput("Can you not pay everything at once?", "A bill"), NOW, ZONE)).toEqual(asks);
+  });
+
+  it("asks again when a line that is read aloud holds an email address", async () => {
+    const reply = demoProposal(NOW, ZONE).tasks.find(({ action }) => action.tool === "draft_reply")!;
+    const about = (reason: string) => ({ summary: "A bill", tasks: [{ ...reply, reason }] });
+    const { client, calls } = network(
+      { json: chat(JSON.stringify(about("The letter to help@northlight.example is ready."))) },
+      { json: chat(JSON.stringify(about("The letter to Northlight is ready."))) },
+    );
+    expect(await propose(client, "pay help@northlight.example", NOW, ZONE)).toEqual(about("The letter to Northlight is ready."));
+    expect(String(calls[1]!.body)).toContain("Use the name instead");
   });
 
   it("logs which field was refused, and never what the user or the model wrote", async () => {
@@ -126,7 +166,7 @@ describe("Sarvam 105B", () => {
     const plan = demoProposal(NOW, ZONE);
     const { client } = network({ json: chat(JSON.stringify({ ...plan, summary: "private ".repeat(60) })) });
     await expect(propose(client, "my secret", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
-    expect(log).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(3);
     const logged = log.mock.calls.flat().join("\n");
     expect(logged).toContain("summary: Too big");
     expect(logged).not.toMatch(/private|secret/);
@@ -136,10 +176,6 @@ describe("Sarvam 105B", () => {
 
 describe("Sarvam 105B, read while it writes", () => {
   const proposal = demoProposal(NOW, ZONE);
-  const sse = (text: string) =>
-    `${(text.match(/[^]{1,40}/g) ?? [])
-      .map((content) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`)
-      .join("")}data: [DONE]\n\n`;
 
   it("reports the summary and each task title as they arrive", async () => {
     const { client, calls } = network({ stream: sse(JSON.stringify(proposal)) });
@@ -148,6 +184,16 @@ describe("Sarvam 105B, read while it writes", () => {
     expect(json(calls[0])).toMatchObject({ stream: true, model: "sarvam-105b" });
     expect(seen).toContainEqual({ summary: proposal.summary, titles: [] });
     expect(seen.at(-1)).toEqual({ summary: proposal.summary, titles: proposal.tasks.map((task) => task.title) });
+  });
+
+  it("reads the real cost from the last chunk, which has no choices", async () => {
+    const usage = { prompt_tokens: 3000, completion_tokens: 600, total_tokens: 3600 };
+    const last = `data: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`;
+    const { client, calls } = network({ stream: sse(JSON.stringify(proposal)).replace("data: [DONE]\n\n", last) });
+    const costs: (number | null)[] = [];
+    await propose(client, "help", NOW, ZONE, () => undefined, (inr) => costs.push(inr));
+    expect(json(calls[0])).toMatchObject({ stream_options: { include_usage: true } });
+    expect(costs).toEqual([estimate.chat(3000, 600)]);
   });
 
   it("stops reading when the model writes nothing but blanks", async () => {
@@ -161,10 +207,20 @@ describe("Sarvam 105B, read while it writes", () => {
         if (read > 500) controller.close();
       },
     });
-    const { client, calls } = network({ stream: endless }, { json: chat(JSON.stringify(proposal)) });
+    const { client, calls } = network({ stream: endless }, { stream: sse(JSON.stringify(proposal)) });
     expect(await propose(client, "help", NOW, ZONE, () => undefined)).toEqual(proposal);
     expect(calls).toHaveLength(2);
     expect(read).toBeLessThan(20);
+  });
+
+  it.each([
+    ["one digit", "0".repeat(90), true],
+    ["a phrase", "and then the bill ".repeat(5), true],
+    ["blanks of two kinds", "\n ".repeat(45), true],
+    ["a line under a title", `Agenda\n${"-".repeat(40)}`, false],
+    ["a normal letter", "Dear Northlight Energy, I cannot pay 84.20 at once. Could I pay it in three parts, starting in January?", false],
+  ])("knows when a model repeats itself: %s", (_, text, expected) => {
+    expect(runsAway(text)).toBe(expected);
   });
 
   it("falls back to a plain request when the stream is cut", async () => {
@@ -322,5 +378,48 @@ describe("budget", () => {
     await expect(reserve(store, "a", "tts", 1)).rejects.toMatchObject({ code: "budget" });
     await reserve(store, "b", "tts", 1.5);
     await expect(reserve(store, "c", "tts", 0.5)).rejects.toMatchObject({ code: "budget" });
+  });
+
+  it("keeps half of the daily cap for the public site", async () => {
+    vi.stubEnv("SARVAM_DAILY_BUDGET_INR", "4");
+    const store = new SqliteStore(":memory:");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    await reserve(store, "test", "tts", 2);
+    await expect(reserve(store, "test", "tts", 0.1)).rejects.toMatchObject({ code: "budget" });
+    vi.stubEnv("VERCEL_ENV", "production");
+    await reserve(store, "visitor", "tts", 2);
+    await expect(reserve(store, "visitor", "tts", 0.1)).rejects.toMatchObject({ code: "budget" });
+  });
+
+  describe("real cost of a plan", () => {
+    const proposal = demoProposal(NOW, ZONE);
+    const usage = { prompt_tokens: 3000, completion_tokens: 600, total_tokens: 3600 };
+    const answer = { ...chat(JSON.stringify(proposal)), usage };
+    /** Reserves two tries of 2 rupees each, then returns what the plan kept of them. */
+    const costOf = async (...replies: Parameters<typeof network>) => {
+      vi.stubEnv("SARVAM_SESSION_BUDGET_INR", "10");
+      const released = vi.fn(async () => undefined);
+      const store = Object.assign(new SqliteStore(":memory:"), { releaseSpend: released });
+      const spend = await meter(store, "a", "chat", 2, 2);
+      const { client, calls } = network(...replies);
+      await spend((onCost) => propose(client, "help", NOW, ZONE, undefined, onCost)).catch(() => undefined);
+      const back = released.mock.calls.map(([given]: unknown[]) => (given as { inr: number }).inr);
+      return { cost: 4 - (back[0] ?? 0), calls };
+    };
+
+    it("keeps only what the answer says it used", async () => {
+      expect((await costOf({ json: answer })).cost).toBeCloseTo(estimate.chat(3000, 600));
+    });
+
+    it("counts both tries", async () => {
+      const { cost, calls } = await costOf({ json: { ...chat("{}"), usage } }, { json: answer });
+      expect(calls).toHaveLength(2);
+      expect(cost).toBeCloseTo(2 * estimate.chat(3000, 600));
+    });
+
+    it("counts the worst case when a request failed or did not say", async () => {
+      expect((await costOf({ json: chat(JSON.stringify(proposal)) })).cost).toBeCloseTo(2);
+      expect((await costOf({ status: 401, json: {} })).cost).toBe(2);
+    });
   });
 });

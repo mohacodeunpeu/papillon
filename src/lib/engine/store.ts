@@ -33,13 +33,22 @@ export interface Store {
   deleteSession(sessionId: string): Promise<void>;
 }
 
+export interface Spend {
+  day: string;
+  sessionId: string;
+  service: Service;
+  inr: number;
+}
+
+export interface SpendCaps {
+  dailyLimit: number;
+  sessionLimit: number;
+}
+
 /** The server also keeps count of what Sarvam costs. */
 export interface ServerStore extends Store {
-  reserveSpend(request: {
-    sessionId: string;
-    service: Service;
-    inr: number;
-    dailyLimit: number;
-    sessionLimit: number;
-  }): Promise<boolean>;
+  /** `day` is a UTC date, YYYY-MM-DD. False when the amount would pass a cap, and then nothing is recorded. */
+  reserveSpend(request: Spend & SpendCaps): Promise<boolean>;
+  /** Gives back a part of what `reserveSpend` recorded for the same day, session and service. */
+  releaseSpend(spend: Spend): Promise<void>;
 }
