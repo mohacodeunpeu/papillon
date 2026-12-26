@@ -7,9 +7,10 @@ import {
   buildPlan,
   exampleAnswer,
   parseAction,
+  type Proposal,
   proposalSchema,
   rawActionSchema,
-  type Proposal,
+  unmatchedWorries,
 } from "@/lib/planner";
 import { priorityScore } from "@/lib/priority";
 import { canTransition } from "@/lib/state-machine";
@@ -137,11 +138,24 @@ describe("planning", () => {
 
     it.each([
       ["a worry has no task", ["Bill", "Exam"], [1, 1]],
-      ["a task points nowhere", ["Bill"], [1, 2]],
-      ["a task names no worry", ["Bill"], [1, undefined]],
       ["there is no list", undefined, [1, 1]],
     ] as [string, string[] | undefined, (number | undefined)[]][])("drops nothing when %s", (_, worries, [first, second]) => {
       expect(kept(worries, about(first, event), about(second, reply))).toHaveLength(2);
+    });
+
+    it("leaves out a task beyond the list, and says so", () => {
+      const tasks = [about(1, reply), about(2, event)];
+      expect(kept(["The bill"], ...tasks)).toEqual(["draft_reply"]);
+      expect(unmatchedWorries({ summary: "x", worries: ["The bill"], tasks })).toEqual([expect.stringContaining("more tasks than worries")]);
+    });
+
+    it("names a worry that was forgotten", () => {
+      const tasks = [about(1, reply), about(2, event)];
+      expect(unmatchedWorries({ summary: "x", worries: ["Emails", "Interview", "The project"], tasks })).toEqual([
+        expect.stringContaining("No task has the number of: The project."),
+      ]);
+      expect(unmatchedWorries({ summary: "x", worries: ["Emails", "Interview"], tasks })).toEqual([]);
+      expect(unmatchedWorries({ summary: "x", tasks })).toEqual([]);
     });
 
     it("still leaves out a task that sends the letter of another one", () => {

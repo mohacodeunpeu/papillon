@@ -13,6 +13,7 @@ import {
   proposalSchema,
   revisionPrompt,
   toRawAction,
+  unmatchedWorries,
   versionsJsonSchema,
   versionsSchema,
   type Changes,
@@ -121,7 +122,15 @@ const chunkSchema = z.object({
   ),
 });
 
-const RUNAWAY = /\s{80}$/;
+/** True when the text ends in blanks only, or in the same few characters over and over. */
+export function runsAway(text: string): boolean {
+  if (/\s{80}$/.test(text)) return true;
+  for (let period = 1; period <= 60; period++) {
+    const tail = text.slice(-Math.max(80, 4 * period));
+    if (tail.length >= 80 && tail.slice(period) === tail.slice(0, -period)) return true;
+  }
+  return false;
+}
 
 /** Same request, read token by token. `onText` receives everything written so far. */
 async function askLive<T>(
@@ -151,8 +160,9 @@ async function askLive<T>(
       const piece = choice?.delta?.content;
       if (!piece) continue;
       content += piece;
-      // Blanks are always legal JSON, so a strict schema alone never stops a model that only writes blanks.
-      runaway = RUNAWAY.test(content);
+      // Both are legal inside JSON, so a strict schema alone never stops them. In real runs they went on
+      // until the token budget was gone, which took seven seconds.
+      runaway = runsAway(content);
       if (runaway) break;
       if (piece.includes('"')) onText(content);
     }
@@ -264,7 +274,7 @@ export async function propose(
     const unspeakable = tasks.some(({ title, reason }) => `${title} ${reason}`.includes("@"))
       ? ["A title or a reason holds an email address. Use the name instead."]
       : [];
-    return { plan, problems: [...unknown, ...greetings, ...unspeakable, ...downgraded] };
+    return { plan, problems: [...unmatchedWorries(proposal), ...unknown, ...greetings, ...unspeakable, ...downgraded] };
   };
   try {
     let best: ReturnType<typeof review> | undefined;
@@ -319,15 +329,21 @@ export async function revise(
   ];
   const shorter = SHORTER.test(words);
   let problem = "revision failed validation";
+  /** Right, except for a number that became a blank. Shown only when the second try is no better. */
+  let blanked: Action | undefined;
   const apply = (changes: Changes): Action | null => {
     const changed = applyChanges(action, changes);
-    const checked = changed && checkFacts(changed, `${JSON.stringify(before)} ${words}`, now).action;
-    const revised = checked && parseAction(checked, "", now, timeZone);
+    if (!changed) return null;
+    const checked = checkFacts(changed, `${JSON.stringify(before)} ${words}`, now);
+    const revised = parseAction(checked.action, "", now, timeZone);
     if (!revised) return null;
     const after = toRawAction(revised);
     if (JSON.stringify(after) === JSON.stringify(before)) problem = "nothing changed";
     else if (shorter && !isShorter(before, after)) problem = "it is not shorter";
-    else return revised;
+    else if (checked.strangers.length > 0) {
+      problem = `${checked.strangers.join(", ")} is not in the action. Copy every number exactly`;
+      blanked ??= revised;
+    } else return revised;
     return null;
   };
   /** Streams, because a run of blanks is then cut at once instead of filling the whole token budget. */
@@ -358,6 +374,7 @@ export async function revise(
       const revised = apply({ changes: [{ field: versions.value!.field, value }] });
       if (revised) return revised;
     }
+    if (blanked) return blanked;
     throw new SarvamFailure("bad_revision", problem);
   } catch (error) {
     throw toFailure(error);
@@ -391,6 +408,7 @@ const TEXTS = ["title", "subject", "body", "notes"] as const;
 
 const SHORTER = /\b(?:short|shorter|shorten|briefer|concise)\b/i;
 
+/** Every text that changed has to be shorter. A short subject does not make up for a longer letter. */
 const isShorter = (before: RawAction, after: RawAction) =>
   after.duration_minutes < before.duration_minutes ||
-  TEXTS.some((field) => after[field].length < before[field].length);
+  TEXTS.every((field) => after[field] === before[field] || after[field].length < before[field].length);

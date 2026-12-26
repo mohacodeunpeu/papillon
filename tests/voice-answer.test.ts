@@ -131,6 +131,27 @@ describe("spoken change", () => {
     expect(bodies[1]).toContain('"enum":["subject"]');
   });
 
+  it("does not count one shorter line when another one grew", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan request", body: "Hello" };
+    const { client } = network(changes(["subject", "Payment plan"], ["body", "Hello and good morning"]));
+    await expect(revise(client, letter, "make it shorter", NOW, ZONE)).rejects.toMatchObject({ code: "bad_revision" });
+  });
+
+  it("asks again when a number was copied wrong", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan for account 5520-118", body: "Hello" };
+    const bodies: string[] = [];
+    const client = createClient((async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return streamed(
+        bodies.length === 1
+          ? changes(["subject", "Account 5520-112"])
+          : JSON.stringify({ field: "subject", versions: ["Plan, account 5520-112", "Account 5520-118", "Payment plan"] }),
+      );
+    }) as typeof fetch);
+    expect(await revise(client, letter, "Make the subject shorter", NOW, ZONE)).toEqual({ ...letter, subject: "Account 5520-118" });
+    expect(bodies[1]).toContain("5520-112 is not in the action");
+  });
+
   it("falls back to a plain request when the stream breaks", async () => {
     const streams: unknown[] = [];
     const client = createClient((async (_url: string, init: RequestInit) => {
@@ -144,7 +165,7 @@ describe("spoken change", () => {
     expect(streams).toEqual([true, false]);
   });
 
-  it("turns a number nobody said into a blank", async () => {
+  it("turns a number nobody said into a blank when the second try is no better", async () => {
     const letter: Action = { tool: "draft_reply", to: "", subject: "Account 5520-118", body: "Hello" };
     const { client } = network(changes(["subject", "About 5520-112"]));
     expect(await revise(client, letter, "name my account in the subject", NOW, ZONE)).toEqual({ ...letter, subject: "About [5520-112 ?]" });

@@ -81,12 +81,16 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 **Measured**
 
 - The benchmark ran on the public site at 01:06: 20 requests of 20 became a plan, 15 first moves were verified and 5 sprints were started. Median 841 ms, 95th percentile 2.7 s: `BENCHMARKS.md`. It measured the code of 25 December, before the changes below
+- On a preview at 03:08, with one task per worry: 20 requests of 20 became a plan, median 864 ms, 95th percentile 1.3 s, and the full English journey passed 10 steps of 10
 - The token count that the daily budget relies on arrives with real streamed answers. A plan used about 1,600 to 1,800 tokens in and 160 to 680 out
 
 **Found and fixed**
 
 - Two titles promised more than PAPILLON does: "Send the invoice to the customer" and "Book the moving company" only wrote a text. The rules now say that a title never promises to send, book, pay or cancel
 - Plans for a single bill came with filler, such as an event to "open the email, check it and send it". New rules did not stop it, and neither did a question to Sarvam Prism about each task: it rated "open the letter and press send" as real work at 90% to 97%. The model now lists the worries first and says which one each task settles, and code keeps one task per worry
+- With that list, one plan of 20 forgot the project the user had named. Code now sees a worry without a task and asks again
+- One answer repeated itself until the token budget was gone, which took seven seconds. The stream is now cut as soon as the text only repeats
+- A shorter subject came back with account 5520-112 instead of 5520-118. The number check caught it, but left the user a blank to fill in. The change is now asked for again, with the wrong number named
 - A task gave the deadline as 4 January 2026 when the bill says 2027. The number check missed it, because 2026 is also on the bill. It now compares the year of each date
 - A test letter greeted the person who signs it. Code now sees this and asks again
 - One plan of 20 was lost on a preview, because the model wrote only blanks twice in a row. A plan now gets a third try, and blanks stop each one within moments instead of after seven seconds
@@ -96,4 +100,4 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 **Not done**
 
 - No test with a real voice or on a real iPhone
-- One task per worry and the word limit are not measured yet
+- The benchmark on the public site is older than these rules. A second one follows once they are live
