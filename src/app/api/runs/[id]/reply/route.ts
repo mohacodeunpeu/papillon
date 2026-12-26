@@ -4,7 +4,7 @@ import { revisionPrompt } from "@/lib/planner";
 import { estimate, meter, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { decide } from "@/lib/sarvam/decide";
-import { MAX_REVISION_TOKENS, revise } from "@/lib/sarvam/plan";
+import { MAX_REVISION_REQUESTS, MAX_REVISION_TOKENS, revise } from "@/lib/sarvam/plan";
 import { answer, EngineError } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor, siteOf } from "@/lib/server/http";
 
@@ -40,8 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       revise: async (words, action, timeZone) => {
         const now = new Date();
         const input = revisionPrompt(now, timeZone).length + size;
-        // Two tries, because an edit that changes nothing is asked for once more.
-        const spend = await meter(store, sessionId, "chat", 2, estimate.chat(input, MAX_REVISION_TOKENS));
+        const spend = await meter(store, sessionId, "chat", MAX_REVISION_REQUESTS, estimate.chat(input, MAX_REVISION_TOKENS));
         return spend((onCost) => revise(client, action, words, now, timeZone, onCost));
       },
     });
