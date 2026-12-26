@@ -30,7 +30,9 @@ Sarvam 105B estimates urgency, impact and effort and prepares the action. It can
 5. `engine/executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
 6. A receipt exists only if every check passed. The spoken report is built from the receipt, not written by the model.
 
-The plan is read token by token, so each task shows up as soon as its title is complete. If code finds a problem in the answer, a second request names it. A third one follows only when there is still nothing to show. A stream that turns into nothing but blanks is stopped early, and after a cut stream the next request is a plain one. Sarvam Prism then reads the plan and leaves out tasks that only open, check or send a text the plan already wrote. If it does not answer, the plan stays as it is. Only a validated plan is ever stored.
+The plan is read token by token, so each task shows up as soon as its title is complete. If code finds a problem in the answer, a second request names it. A third one follows only when there is still nothing to show. A stream that turns into nothing but blanks is stopped early, and after a cut stream the next request is a plain one. Only a validated plan is ever stored.
+
+The model lists the user's worries before it writes any task, and says which worry each task settles. Code keeps one task per worry: a letter if there is one, a plain to-do only if there is nothing better. Without this, a finished letter came with a second task to send it. If the numbers do not add up, no task is left out.
 
 The number check exists because of a real run: the model copied account 5520-118 as 5520-112, and the letter looked perfect.
 
@@ -111,9 +113,8 @@ Contracts read from docs.sarvam.ai on 24 December 2026.
 | Speech to text | `saaras:v4` | `POST /speech-to-text` | 30 s per file, `en-IN` |
 | Photos and PDFs | Document AI | `POST /doc-ai/v1/job/parse`, then status and results | 3 pages, polled every 1.5 s for up to 50 s |
 | Planning | `sarvam-105b` | `POST /v2/chat/completions` | 4,096 output tokens, low reasoning, streamed |
-| Spoken changes | `sarvam-105b` | `POST /v2/chat/completions` | 2,048 output tokens, no reasoning |
+| Spoken changes | `sarvam-105b` | `POST /v2/chat/completions` | 2,048 output tokens, streamed. No reasoning on the first try |
 | Spoken answers | `sarvam-prism` | `POST /v2/systemone` | One choice question |
-| Real work or filler | `sarvam-prism` | `POST /v2/systemone` | One yes-or-no question per task beside a text |
 | Speech | `bulbul:v4-flash` | `POST /text-to-speech` | 2,500 characters, `en-IN` |
 
 Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeout, retries once at most, validates the response and maps errors to a message that is safe to show. `budget.ts` reserves the worst-case cost before each call and refuses calls above a daily or per-session cap. After a plan or a spoken change, it reads the token count from the answer and gives the rest back. A request that failed or did not say what it used counts as the worst case.

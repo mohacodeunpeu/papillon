@@ -6,6 +6,7 @@ import { decide, type Reply } from "@/lib/sarvam/decide";
 import { revise } from "@/lib/sarvam/plan";
 import { answer, startRun } from "@/lib/engine/engine";
 import { SqliteStore } from "@/lib/server/sqlite-store";
+import { streamed } from "./stream";
 
 const NOW = new Date("2026-12-26T09:00:00Z");
 const ZONE = "Europe/Paris";
@@ -17,13 +18,14 @@ const ACTION: Action = {
   notes: "",
 };
 
-function network(json: unknown) {
+/** `reply` is JSON, or a string that arrives as a stream. */
+function network(reply: unknown) {
   const bodies: Record<string, unknown>[] = [];
   const urls: string[] = [];
   const client = createClient((async (input: string | URL | Request, init?: RequestInit) => {
     urls.push(String(input));
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-    return Response.json(json);
+    return typeof reply === "string" ? streamed(reply) : Response.json(reply);
   }) as typeof fetch);
   return { client, bodies, urls };
 }
@@ -73,16 +75,8 @@ describe("Sarvam Prism decision", () => {
 });
 
 describe("spoken change", () => {
-  const chat = (action: unknown) => ({
-    id: "c",
-    object: "chat.completion",
-    created: 1,
-    model: "sarvam-105b",
-    choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(action) } }],
-  });
-
   const changes = (...changed: [field: string, value: string][]) =>
-    chat({ changes: changed.map(([field, value]) => ({ field, value })) });
+    JSON.stringify({ changes: changed.map(([field, value]) => ({ field, value })) });
 
   it("returns the edited action", async () => {
     const { client, bodies } = network(changes(["start_local", "2026-12-27T18:00"]));
@@ -107,10 +101,10 @@ describe("spoken change", () => {
       const body = JSON.parse(init.body as string) as { reasoning_effort: unknown; messages: { content: string }[] };
       reasoning.push(body.reasoning_effort);
       lastMessage = body.messages.at(-1)!.content;
-      return Response.json(
+      return streamed(
         reasoning.length === 1
           ? changes(["title", ACTION.title])
-          : chat({ field: "title", versions: [ACTION.title, "Preparation", "Get ready"] }),
+          : JSON.stringify({ field: "title", versions: [ACTION.title, "Preparation", "Get ready"] }),
       );
     }) as typeof fetch);
     expect(await revise(client, ACTION, "a clearer title", NOW, ZONE)).toEqual({ ...ACTION, title: "Preparation" });
@@ -121,16 +115,33 @@ describe("spoken change", () => {
 
   it("does not take a longer text for a shorter one", async () => {
     const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan request", body: "Hello" };
-    let request = 0;
-    const client = createClient((async () => {
-      request += 1;
-      return Response.json(
-        request === 1
+    const bodies: string[] = [];
+    const client = createClient((async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return streamed(
+        bodies.length === 1
           ? changes(["subject", "A request for a payment plan"])
-          : chat({ field: "subject", versions: ["Payment plan requests", "Payment plan", "Plan"] }),
+          : JSON.stringify({ field: "subject", versions: ["Payment plan requests", "Payment plan", "Plan"] }),
       );
     }) as typeof fetch);
     expect(await revise(client, letter, "Make the subject shorter", NOW, ZONE)).toEqual({ ...letter, subject: "Payment plan" });
+    // The second request names the line, its size and a limit, and can only answer with that field.
+    expect(bodies[1]).toContain('subject is now \\"Payment plan request\\". That is 3 words.');
+    expect(bodies[1]).toContain("each with at most 2 words");
+    expect(bodies[1]).toContain('"enum":["subject"]');
+  });
+
+  it("falls back to a plain request when the stream breaks", async () => {
+    const streams: unknown[] = [];
+    const client = createClient((async (_url: string, init: RequestInit) => {
+      const { stream } = JSON.parse(String(init.body)) as { stream: boolean };
+      streams.push(stream);
+      if (stream) return streamed('{"changes": [{"fi');
+      const message = { role: "assistant", content: changes(["title", "Preparation"]) };
+      return Response.json({ id: "c", object: "chat.completion", created: 1, model: "sarvam-105b", choices: [{ index: 0, finish_reason: "stop", message }] });
+    }) as typeof fetch);
+    expect(await revise(client, ACTION, "a clearer title", NOW, ZONE)).toEqual({ ...ACTION, title: "Preparation" });
+    expect(streams).toEqual([true, false]);
   });
 
   it("passes on what the user said in English when it was said in another language", async () => {

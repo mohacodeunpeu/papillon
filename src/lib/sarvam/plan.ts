@@ -22,11 +22,12 @@ import {
 } from "../planner";
 import { estimate } from "./budget";
 import { SarvamFailure, toFailure } from "./errors";
-import { withoutFiller } from "./filler";
 
 /** Starter-plan ceiling for sarvam-105b. Reasoning tokens count against it. */
 export const MAX_OUTPUT_TOKENS = 4096;
 export const MAX_REVISION_TOKENS = 2048;
+/** Two tries, and one plain request for each stream that breaks. */
+export const MAX_REVISION_REQUESTS = 4;
 
 const usageSchema = z.object({ prompt_tokens: z.number(), completion_tokens: z.number() });
 
@@ -252,8 +253,9 @@ export async function propose(
   const format = { name: "papillon_plan", jsonSchema: proposalJsonSchema, schema: proposalSchema };
   const review = (proposal: Proposal) => {
     const { plan, strangers } = checkPlanFacts(proposal, input, now);
-    const { downgraded } = buildPlan(proposal, now, timeZone);
-    const spoken = proposal.tasks.map(({ title, reason }) => `${title} ${reason}`).join(" ");
+    const { tasks, downgraded } = buildPlan(proposal, now, timeZone);
+    console.info(`[sarvam] ${format.name}: ${proposal.worries?.length} worries, ${proposal.tasks.length} tasks, ${tasks.length} kept`);
+    const spoken = tasks.map(({ title, reason }) => `${title} ${reason}`).join(" ");
     const wrongLanguage = isWrittenIn(language, spoken) ? [] : [`It is not written in ${languageOf(language).name}.`];
     if (proposal.tasks.some(({ action }) => action.subject && isWrittenIn(language, action.body) && !usesScript(language, action.subject))) {
       wrongLanguage.push(`The subject of a letter is not in ${languageOf(language).name}, the language of its text.`);
@@ -265,7 +267,11 @@ export async function propose(
     }
     const unknown = strangers.length > 0 ? [`These are not in what the user gave you: ${strangers.join(", ")}.`] : [];
     const greetings = confused.map((name) => `The letter from ${name} also greets ${name}. Greet the person or company it goes to.`);
-    return { plan, problems: [...wrongLanguage, ...unknown, ...greetings, ...downgraded] };
+    // Bulbul reads these lines aloud, and nobody can follow a spoken address.
+    const unspeakable = tasks.some(({ title, reason }) => `${title} ${reason}`.includes("@"))
+      ? ["A title or a reason holds an email address. Use the name instead."]
+      : [];
+    return { plan, problems: [...wrongLanguage, ...unknown, ...greetings, ...unspeakable, ...downgraded] };
   };
   try {
     let best: ReturnType<typeof review> | undefined;
@@ -295,7 +301,7 @@ export async function propose(
       });
     }
     if (!best) throw new SarvamFailure("bad_response", `plan failed validation ${PLAN_TRIES} times`);
-    return await withoutFiller(client, best.plan, input, onCost);
+    return best.plan;
   } catch (error) {
     throw toFailure(error);
   }
@@ -332,28 +338,30 @@ export async function revise(
     else return revised;
     return null;
   };
+  /** Streams, because a run of blanks is then cut at once instead of filling the whole token budget. */
+  const request = async <T>(reasoning: Reasoning, format: Format<T>) => {
+    const answer = await askLive(client, messages, reasoning, format, () => {}, onCost);
+    return answer.dropped ? ask(client, messages, reasoning, format, onCost) : answer;
+  };
   try {
     // A small edit that the user is waiting for, so the first try runs without reasoning.
-    const changes = await ask(client, messages, "off", {
+    const changes = await request("off", {
       name: "papillon_changes",
       jsonSchema: changesJsonSchema(action.tool),
       schema: changesSchema,
       maxTokens: MAX_REVISION_TOKENS,
-    }, onCost);
+    });
     const first = changes.value && apply(changes.value);
     if (first) return first;
     // Seen in real runs in five languages: "make it shorter" came back word for word.
-    messages.push({
-      role: "user",
-      content: `That did not work: ${problem}. The user said "${english ?? words}". Pick the one field this is about and write three different new versions of it.${shorter ? " Each one has fewer words than the current value." : ""}`,
-    });
-    const versions = await ask(client, messages, "low", {
+    messages.push({ role: "user", content: retryNote(before, changes.value, english ?? words, problem, shorter) });
+    const versions = await request("low", {
       name: "papillon_versions",
-      jsonSchema: versionsJsonSchema(action.tool),
+      jsonSchema: versionsJsonSchema(action.tool, fieldOf(before, changes.value)),
       schema: versionsSchema,
       maxTokens: MAX_REVISION_TOKENS,
       temperature: 0.7,
-    }, onCost);
+    });
     for (const value of versions.value?.versions ?? []) {
       const revised = apply({ changes: [{ field: versions.value!.field, value }] });
       if (revised) return revised;
@@ -364,8 +372,33 @@ export async function revise(
   }
 }
 
+/** The one text field that the first try was about, if it was only one. */
+function fieldOf(before: RawAction, changes: Changes | undefined): keyof RawAction | undefined {
+  const [first, ...others] = changes?.changes ?? [];
+  return first && others.length === 0 && TEXTS.some((field) => field === first.field && before[field])
+    ? (first.field as keyof RawAction)
+    : undefined;
+}
+
+/** A number of words to stay under works where "shorter" alone gave the same line back. */
+function retryNote(before: RawAction, changes: Changes | undefined, words: string, problem: string, shorter: boolean): string {
+  const field = fieldOf(before, changes);
+  const failed = `That did not work: ${problem}. The user said "${words}".`;
+  if (!field) {
+    const limit = shorter ? " Each one has fewer words than the current value." : "";
+    return `${failed} Pick the one field this is about and write three different new versions of it.${limit}`;
+  }
+  const value = String(before[field]);
+  const count = value.split(/\s+/).length;
+  const limit = shorter ? `, each with at most ${Math.max(1, Math.floor((count * 2) / 3))} words` : "";
+  const size = shorter ? ` That is ${count} words.` : "";
+  return `${failed} ${field} is now "${value}".${size} Write three different new versions of it${limit}.`;
+}
+
+const TEXTS = ["title", "subject", "body", "notes"] as const;
+
 const SHORTER = /\b(?:short|shorter|shorten|briefer|concise)\b/i;
 
 const isShorter = (before: RawAction, after: RawAction) =>
   after.duration_minutes < before.duration_minutes ||
-  (["title", "subject", "body", "notes"] as const).some((field) => after[field].length < before[field].length);
+  TEXTS.some((field) => after[field].length < before[field].length);
