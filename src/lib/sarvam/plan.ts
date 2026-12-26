@@ -2,19 +2,19 @@ import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
 import { checkFacts, checkPlanFacts, greetsItsSender } from "../facts";
-import { isWrittenIn, languageOf, usesScript, type LanguageCode } from "../languages";
+import { isWrittenIn, languageOf, type LanguageCode } from "../languages";
 import {
   applyChanges,
   buildPlan,
   changesJsonSchema,
   changesSchema,
+  forgottenWorries,
   parseAction,
   plannerPrompt,
   proposalJsonSchema,
   proposalSchema,
   revisionPrompt,
   toRawAction,
-  unmatchedWorries,
   versionsJsonSchema,
   versionsSchema,
   type Changes,
@@ -23,6 +23,7 @@ import {
 } from "../planner";
 import { estimate } from "./budget";
 import { SarvamFailure, toFailure } from "./errors";
+import { withNativeSubjects } from "./translate";
 
 /** Starter-plan ceiling for sarvam-105b. Reasoning tokens count against it. */
 export const MAX_OUTPUT_TOKENS = 4096;
@@ -267,9 +268,6 @@ export async function propose(
     console.info(`[sarvam] ${format.name}: ${proposal.worries?.length} worries, ${proposal.tasks.length} tasks, ${tasks.length} kept`);
     const spoken = tasks.map(({ title, reason }) => `${title} ${reason}`).join(" ");
     const wrongLanguage = isWrittenIn(language, spoken) ? [] : [`It is not written in ${languageOf(language).name}.`];
-    if (proposal.tasks.some(({ action }) => action.subject && isWrittenIn(language, action.body) && !usesScript(language, action.subject))) {
-      wrongLanguage.push(`The subject of a letter is not in ${languageOf(language).name}, the language of its text.`);
-    }
     const confused = proposal.tasks.flatMap(({ action }) => greetsItsSender(action) ?? []);
     if (strangers.length + downgraded.length + confused.length + wrongLanguage.length > 0) {
       const count = `${strangers.length} unknown facts, ${confused.length} wrong greetings, ${wrongLanguage.length} wrong language`;
@@ -281,7 +279,7 @@ export async function propose(
     const unspeakable = tasks.some(({ title, reason }) => `${title} ${reason}`.includes("@"))
       ? ["A title or a reason holds an email address. Use the name instead."]
       : [];
-    return { plan, problems: [...wrongLanguage, ...unmatchedWorries(proposal), ...unknown, ...greetings, ...unspeakable, ...downgraded] };
+    return { plan, problems: [...wrongLanguage, ...forgottenWorries(proposal), ...unknown, ...greetings, ...unspeakable, ...downgraded] };
   };
   try {
     let best: ReturnType<typeof review> | undefined;
@@ -311,7 +309,7 @@ export async function propose(
       });
     }
     if (!best) throw new SarvamFailure("bad_response", `plan failed validation ${PLAN_TRIES} times`);
-    return best.plan;
+    return await withNativeSubjects(client, best.plan, language, now, onCost);
   } catch (error) {
     throw toFailure(error);
   }
@@ -337,7 +335,8 @@ export async function revise(
   ];
   const shorter = SHORTER.test(english ?? words);
   let problem = "revision failed validation";
-  /** Right, except for a number that became a blank. Shown only when the second try is no better. */
+  /** Used when the second try is no better: only a little shorter, or with a number that became a blank. */
+  let slight: Action | undefined;
   let blanked: Action | undefined;
   const apply = (changes: Changes): Action | null => {
     const changed = applyChanges(action, changes);
@@ -347,10 +346,14 @@ export async function revise(
     if (!revised) return null;
     const after = toRawAction(revised);
     if (JSON.stringify(after) === JSON.stringify(before)) problem = "nothing changed";
+    else if (losesText(before, after)) problem = "a text came back empty";
     else if (shorter && !isShorter(before, after)) problem = "it is not shorter";
     else if (checked.strangers.length > 0) {
       problem = `${checked.strangers.join(", ")} is not in the action. Copy every number exactly`;
       blanked ??= revised;
+    } else if (shorter && !isShorter(before, after, 0.8)) {
+      problem = "it is hardly shorter";
+      slight ??= revised;
     } else return revised;
     return null;
   };
@@ -382,7 +385,8 @@ export async function revise(
       const revised = apply({ changes: [{ field: versions.value!.field, value }] });
       if (revised) return revised;
     }
-    if (blanked) return blanked;
+    const spare = slight ?? blanked;
+    if (spare) return spare;
     throw new SarvamFailure("bad_revision", problem);
   } catch (error) {
     throw toFailure(error);
@@ -417,6 +421,10 @@ const TEXTS = ["title", "subject", "body", "notes"] as const;
 const SHORTER = /\b(?:short|shorter|shorten|briefer|concise)\b/i;
 
 /** Every text that changed has to be shorter. A short subject does not make up for a longer letter. */
-const isShorter = (before: RawAction, after: RawAction) =>
+const isShorter = (before: RawAction, after: RawAction, share = 1) =>
   after.duration_minutes < before.duration_minutes ||
-  TEXTS.every((field) => after[field] === before[field] || after[field].length < before[field].length);
+  TEXTS.every((field) => after[field] === before[field] || after[field].length < before[field].length * share);
+
+/** A real run in Marathi shortened a subject to "...". Only notes may be removed. */
+const losesText = (before: RawAction, after: RawAction) =>
+  (["title", "subject", "body"] as const).some((field) => /\p{L}/u.test(before[field]) && !/\p{L}/u.test(after[field]));

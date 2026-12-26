@@ -54,7 +54,7 @@ const SCRIPT: Record<LanguageCode, { request: string; doubt: string; yes: string
     doubt: "ம்ம், ஒருவேளை பிறகு",
     yes: "ஆமாம், செய்யுங்கள்",
     change: ({ tool }) =>
-      tool === "create_event" ? "இதை மாலை ஆறு மணிக்கு வையுங்கள்" : tool === "draft_reply" ? "பொருளைச் சுருக்குங்கள்" : "தலைப்பைச் சுருக்குங்கள்",
+      tool === "create_event" ? "இதை மாலை ஆறு மணிக்கு வையுங்கள்" : tool === "draft_reply" ? "சப்ஜெக்ட்டைச் சுருக்குங்கள்" : "தலைப்பைச் சுருக்குங்கள்",
   },
 };
 
