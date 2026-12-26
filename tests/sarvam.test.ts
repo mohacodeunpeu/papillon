@@ -120,18 +120,40 @@ describe("Sarvam 105B", () => {
     expect(String(calls[1]!.body)).toMatch(/cannot be used yet\. It is not written in Hindi\. .+ Write every text field in simple, spoken Hindi/);
   });
 
-  it("asks again when a letter in Hindi has a subject in English", async () => {
-    const letter = (subject: string) => {
+  describe("the subject of a letter in Hindi", () => {
+    const letter = (subject: string, body = "नमस्ते,\n\nक्या मैं 5520-118 का भुगतान तीन किस्तों में कर सकता हूँ?") => {
       const [first] = demoProposal(NOW, ZONE).tasks;
-      const action = { ...first!.action, tool: "draft_reply" as const, subject, body: "नमस्ते,\n\nक्या मैं तीन किस्तों में भुगतान कर सकता हूँ?" };
+      const action = { ...first!.action, tool: "draft_reply" as const, subject, body };
       return { summary: "एक बिल।", tasks: [{ ...first!, title: "भुगतान के लिए लिखें", reason: "जवाब लिखा जा चुका है।", action }] };
     };
-    const { client, calls } = network(
-      { json: chat(JSON.stringify(letter("Payment plan request"))) },
-      { json: chat(JSON.stringify(letter("Northlight Energy: भुगतान योजना"))) },
-    );
-    expect(await propose(client, "मदद", NOW, ZONE, "hi-IN")).toEqual(letter("Northlight Energy: भुगतान योजना"));
-    expect(String(calls[1]!.body)).toContain("The subject of a letter is not in Hindi");
+    const subjectOf = async (written: ReturnType<typeof letter>, ...replies: { status?: number; json: unknown }[]) => {
+      const { client, calls } = network({ json: chat(JSON.stringify(written)) }, ...replies);
+      const plan = await propose(client, "मदद 5520-118", NOW, ZONE, "hi-IN");
+      return { subject: plan.tasks[0]!.action.subject, calls };
+    };
+
+    it("is translated when the model wrote it in English", async () => {
+      const { subject, calls } = await subjectOf(letter("Payment plan, 5520-118"), { json: { translated_text: "भुगतान योजना, 5520-118" } });
+      expect(subject).toBe("भुगतान योजना, 5520-118");
+      expect(calls[1]!.url).toContain("/translate");
+      expect(json(calls[1])).toMatchObject({ source_language_code: "auto", target_language_code: "hi-IN", model: "mayura:v1" });
+    });
+
+    it.each([
+      ["another number", { json: { translated_text: "भुगतान योजना, 5520-112" } }],
+      ["no Hindi", { json: { translated_text: "Payment plan" } }],
+      ["an error", { status: 500, json: {} }],
+    ])("stays as it was when the translation has %s", async (_, reply) => {
+      expect((await subjectOf(letter("Payment plan, 5520-118"), reply)).subject).toBe("Payment plan, 5520-118");
+    });
+
+    it("is left alone when it is in Hindi already, or when the letter is in English", async () => {
+      for (const written of [letter("Northlight Energy: भुगतान योजना"), letter("Payment plan", "Hello,\n\nCould I pay in three parts?")]) {
+        const { subject, calls } = await subjectOf(written);
+        expect(subject).toBe(written.tasks[0]!.action.subject);
+        expect(calls).toHaveLength(1);
+      }
+    });
   });
 
   it("reads a plan wrapped in a code fence without a second request", async () => {

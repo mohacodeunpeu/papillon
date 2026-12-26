@@ -6,11 +6,11 @@ import {
   ACTION_JSON_SCHEMAS,
   buildPlan,
   exampleAnswer,
+  forgottenWorries,
   parseAction,
   type Proposal,
   proposalSchema,
   rawActionSchema,
-  unmatchedWorries,
 } from "@/lib/planner";
 import { priorityScore } from "@/lib/priority";
 import { canTransition } from "@/lib/state-machine";
@@ -143,19 +143,22 @@ describe("planning", () => {
       expect(kept(worries, about(first, event), about(second, reply))).toHaveLength(2);
     });
 
-    it("leaves out a task beyond the list, and says so", () => {
-      const tasks = [about(1, reply), about(2, event)];
-      expect(kept(["The bill"], ...tasks)).toEqual(["draft_reply"]);
-      expect(unmatchedWorries({ summary: "x", worries: ["The bill"], tasks })).toEqual([expect.stringContaining("more tasks than worries")]);
+    it("leaves out a task beyond the list", () => {
+      expect(kept(["The bill"], about(1, reply), about(2, event), about(undefined, todo))).toEqual(["draft_reply"]);
+    });
+
+    it("sees one worry that was listed twice by the title of its tasks", () => {
+      const same = { ...todo, title: event.title.toUpperCase() };
+      expect(kept(["Thesis", "The introduction"], about(1, same), about(2, event))).toEqual(["create_event"]);
     });
 
     it("names a worry that was forgotten", () => {
       const tasks = [about(1, reply), about(2, event)];
-      expect(unmatchedWorries({ summary: "x", worries: ["Emails", "Interview", "The project"], tasks })).toEqual([
+      expect(forgottenWorries({ summary: "x", worries: ["Emails", "Interview", "The project"], tasks })).toEqual([
         expect.stringContaining("No task has the number of: The project."),
       ]);
-      expect(unmatchedWorries({ summary: "x", worries: ["Emails", "Interview"], tasks })).toEqual([]);
-      expect(unmatchedWorries({ summary: "x", tasks })).toEqual([]);
+      expect(forgottenWorries({ summary: "x", worries: ["Emails"], tasks })).toEqual([]);
+      expect(forgottenWorries({ summary: "x", tasks })).toEqual([]);
     });
 
     it("still leaves out a task that sends the letter of another one", () => {

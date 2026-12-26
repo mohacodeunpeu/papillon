@@ -366,20 +366,18 @@ const reach = ({ action }: Proposal["tasks"][number]) =>
 export function onePerWorry({ worries = [], tasks }: Proposal): Proposal["tasks"] {
   const groups = worries.map((_, index) => tasks.filter(({ worry }) => worry === index + 1));
   if (groups.length === 0 || groups.some((group) => group.length === 0)) return tasks;
-  return groups.map((group) => group.reduce((best, task) => (reach(task) > reach(best) ? task : best)));
+  const best = (group: Proposal["tasks"]) => group.reduce((first, task) => (reach(task) > reach(first) ? task : first));
+  const kept = groups.map(best);
+  // One worry can be listed twice. Its tasks then have the same title.
+  const named = (task: Proposal["tasks"][number]) => kept.filter(({ title }) => title.toLowerCase() === task.title.toLowerCase());
+  return kept.filter((task) => best(named(task)) === task);
 }
 
-/** What to tell the model when its tasks and its list of worries do not match. */
-export function unmatchedWorries({ worries, tasks }: Proposal): string[] {
-  if (!worries) return [];
+/** What to tell the model when it listed a worry and prepared nothing for it. */
+export function forgottenWorries({ worries = [], tasks }: Proposal): string[] {
   const forgotten = worries.filter((_, index) => !tasks.some(({ worry }) => worry === index + 1));
-  const extra = tasks.some(({ worry }) => !worry || worry > worries.length);
-  return [
-    ...(forgotten.length > 0
-      ? [`No task has the number of: ${forgotten.join("; ")}. Write one, or leave it out of the worries if it is part of another one.`]
-      : []),
-    ...(extra ? ["There are more tasks than worries. List every separate worry, then write exactly one task for each."] : []),
-  ];
+  if (forgotten.length === 0) return [];
+  return [`No task has the number of: ${forgotten.join("; ")}. Write one, or leave it out of the worries if it is part of another one.`];
 }
 
 /** A task whose notes hold the address of a letter in the same plan only sends that letter. */
