@@ -1,8 +1,8 @@
 /**
  * Walks through a deployed PAPILLON as a visitor would, with real Sarvam calls:
- *   npm run check:site -- https://example.vercel.app [hi-IN]
+ *   npm run check:site -- https://example.vercel.app [hi-IN, bn-IN, mr-IN, te-IN or ta-IN]
  * Photo, live plan, question read aloud, answers, receipt, erase. Costs about one rupee.
- * Against an https address it also writes docs/LIVE_CHECK.md, or docs/LIVE_CHECK.hi.md for Hindi.
+ * Against an https address it also writes docs/LIVE_CHECK.md, or docs/LIVE_CHECK.hi.md for Hindi, and so on.
  * A Vercel share link works too, for a deployment that is not public.
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import type { PlanLine } from "@/app/api/runs/route";
 import type { AppState } from "@/lib/client";
 import { fillBlank, findBlanks, type Action, type Run } from "@/lib/domain";
 import { spokenText, type AnswerResult } from "@/lib/engine/engine";
-import { LANGUAGES, readLanguage, type LanguageCode } from "@/lib/languages";
+import { isWrittenIn, LANGUAGES, readLanguage, type LanguageCode } from "@/lib/languages";
 
 /** What the visitor says, in each language. */
 const SCRIPT: Record<LanguageCode, { request: string; doubt: string; yes: string; change: (action: Action) => string }> = {
@@ -27,6 +27,34 @@ const SCRIPT: Record<LanguageCode, { request: string; doubt: string; yes: string
     yes: "हाँ, कर दो",
     change: ({ tool }) =>
       tool === "create_event" ? "इसे शाम छह बजे कर दो" : tool === "draft_reply" ? "विषय छोटा कर दो" : "शीर्षक छोटा कर दो",
+  },
+  "bn-IN": {
+    request: "এই কাগজটা সামলাতে আমাকে সাহায্য করো।",
+    doubt: "হুম, হয়তো পরে",
+    yes: "হ্যাঁ, করে দাও",
+    change: ({ tool }) =>
+      tool === "create_event" ? "এটা সন্ধ্যা ছটায় করো" : tool === "draft_reply" ? "বিষয়টা ছোট করো" : "শিরোনামটা ছোট করো",
+  },
+  "mr-IN": {
+    request: "हा कागद मार्गी लावायला मला मदत कर.",
+    doubt: "हम्म, कदाचित नंतर",
+    yes: "हो, करा",
+    change: ({ tool }) =>
+      tool === "create_event" ? "हे संध्याकाळी सहा वाजता करा" : tool === "draft_reply" ? "विषय छोटा करा" : "शीर्षक छोटं करा",
+  },
+  "te-IN": {
+    request: "ఈ కాగితం సంగతి చూడటానికి నాకు సాయం చేయి.",
+    doubt: "ఉమ్, బహుశా తర్వాత",
+    yes: "అవును, చేయండి",
+    change: ({ tool }) =>
+      tool === "create_event" ? "దీన్ని సాయంత్రం ఆరు గంటలకు పెట్టండి" : tool === "draft_reply" ? "విషయాన్ని చిన్నగా చేయండి" : "శీర్షికను చిన్నగా చేయండి",
+  },
+  "ta-IN": {
+    request: "இந்தக் காகிதத்தைக் கையாள எனக்கு உதவி செய்.",
+    doubt: "ம்ம், ஒருவேளை பிறகு",
+    yes: "ஆமாம், செய்யுங்கள்",
+    change: ({ tool }) =>
+      tool === "create_event" ? "இதை மாலை ஆறு மணிக்கு வையுங்கள்" : tool === "draft_reply" ? "சப்ஜெக்ட்டைச் சுருக்குங்கள்" : "தலைப்பைச் சுருக்குங்கள்",
   },
 };
 
@@ -110,12 +138,6 @@ function recall(spoken: string, heard: string): number {
   return Math.round((100 * found.length) / words(spoken).length);
 }
 
-/** Share of the letters that are not Latin, to see whether the plan really came back in the language asked for. */
-function nativeShare(text: string): number {
-  const letters = text.match(/\p{L}/gu) ?? [];
-  return Math.round((100 * letters.filter((letter) => !/\p{Script=Latin}/u.test(letter)).length) / Math.max(1, letters.length));
-}
-
 async function walk() {
   // A share link sets a cookie on its first, redirected answer.
   if (site!.search) keepCookies(await fetch(site!, { redirect: "manual" }));
@@ -152,8 +174,8 @@ async function walk() {
         if (line.type === "run") {
           const task = line.run.tasks.find((candidate) => candidate.id === line.run.currentTaskId)!;
           console.log(JSON.stringify(line.run.tasks, null, 2));
-          const share = nativeShare(line.run.tasks.map((item) => `${item.title} ${item.reason}`).join(" "));
-          expect(language === "en-IN" ? share < 5 : share > 60, `${share}% of the letters are not Latin`);
+          const spoken = line.run.tasks.map((item) => `${item.title} ${item.reason}`).join(" ");
+          expect(isWrittenIn(language, spoken), `not written in ${LANGUAGES[language].name}: ${spoken.slice(0, 120)}`);
           return {
             value: line.run,
             detail: `${line.run.tasks.length} tasks, ${updates} live updates, first after ${first} ms. First move: ${task.title} (${task.action.tool})`,

@@ -22,6 +22,8 @@ export const CHANGE_THRESHOLD = 0.6;
 /**
  * Words that make a plain approval doubtful. They block it whatever the model answers. All lists
  * apply to every answer, because people mix languages and Hindi is often written in Latin letters.
+ * Bengali, Telugu and Tamil also put "if" and "not" inside the verb, which no list can hold. The
+ * English translation of the answer goes through the same check for that reason.
  */
 const DOUBTFUL_WORDS = [
   "no|not|nope|never|don['’]?t|do not|wait|stop|cancel|but|except|instead|change|unless|later|maybe|if",
@@ -32,6 +34,14 @@ const DOUBTFUL_WORDS = [
   // Maybe, later, first, tomorrow, change, think.
   "शायद|बाद|पहले|कल|बदलो|बदल|बदलकर|बदलिए|बदलें|चेंज|सोचने|सोचता|सोचती|सोचूँगा|सोचूँगी|पता",
   "nahi|nahin|nahee|mat|ruko|rukiye|thehro|band|radd|chhodo|chodo|lekin|magar|par|agar|yadi|varna|shayad|baad|pehle|kal|badlo|badal|badalkar",
+  // Bengali.
+  "না|নয়|নেই|নো|থামো|থামুন|থামাও|দাঁড়াও|দাঁড়ান|বন্ধ|বাতিল|ক্যানসেল|ছাড়ো|ছেড়ে|কিন্তু|তবে|বরং|ছাড়া|যদি|নইলে|হয়তো|পরে|আগে|কাল|আগামীকাল|বদলে|বদলাও|বদলান|পাল্টে|পাল্টাও|চেঞ্জ|ভাবছি|ভেবে",
+  // Marathi, beyond the words it shares with Hindi.
+  "नको|नका|नकोस|नाही|नाहीये|थांब|थांबा|थांबव|थांबवा|राहू|पण|मात्र|ऐवजी|शिवाय|जर|तर|नाहीतर|कदाचित|नंतर|आधी|उद्या|बदला|बदलून|विचार",
+  // Telugu.
+  "వద్దు|వద్దండి|కాదు|కాదండి|లేదు|లేదండి|ఆగు|ఆగండి|ఆపు|ఆపండి|ఆపేయండి|రద్దు|క్యాన్సిల్|వదిలేయ్|వదిలేయండి|కానీ|కాని|అయితే|బదులు|తప్ప|లేకపోతే|ఒకవేళ|బహుశా|తర్వాత|తరువాత|ముందు|రేపు|మార్చు|మార్చండి|మార్చి|ఆలోచిస్తాను|ఆలోచించి|చేయకు|చేయకండి|తెలియదు",
+  // Tamil.
+  "வேண்டாம்|வேணாம்|இல்லை|இல்ல|கூடாது|நிறுத்து|நிறுத்துங்கள்|நில்|நில்லுங்கள்|பொறு|பொறுங்கள்|ரத்து|கேன்சல்|விடு|விடுங்கள்|ஆனால்|ஆனா|தவிர|பதிலாக|ஒருவேளை|பிறகு|அப்புறம்|முதலில்|நாளை|நாளைக்கு|மாற்று|மாற்றுங்கள்|மாற்றி|யோசிக்கிறேன்|யோசித்து|தெரியவில்லை|செய்யாதே|செய்யாதீர்கள்",
 ];
 /** \b only knows Latin letters, so the word edges are spelled out. NFC, because ड़ has two encodings. */
 const HESITATION = new RegExp(`(?<![\\p{L}\\p{M}])(?:${DOUBTFUL_WORDS.join("|").normalize("NFC")})(?![\\p{L}\\p{M}])`, "iu");

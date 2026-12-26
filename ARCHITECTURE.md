@@ -47,16 +47,16 @@ The first bytes of the file decide its type. PDFs are limited to 3 pages, counte
 A misheard yes is the worst mistake this product can make, so a spoken answer passes three gates:
 
 1. Sarvam Prism must rate "approve" at 90% or more.
-2. Any hesitant word, such as "but", "wait" or "if", blocks the approval whatever the model says. The list covers English, Hindi, and Hindi written in Latin letters.
+2. Any hesitant word, such as "but", "wait" or "if", blocks the approval whatever the model says. The list covers English, the five Indian languages, and Hindi written in Latin letters.
 3. The approved values go through the same `authorize` check as the button.
 
 "Make it 6 pm" is a change, never an approval. It executes nothing, so 60% is enough for it. Sarvam 105B returns only the fields that change, the screen shows the result, and PAPILLON asks again. The receipt keeps the words that approved the action and the probability.
 
-In Hindi, a yes has to hold twice. Mayura translates the answer, Prism reads both versions, and a hesitant word in either one blocks the approval. Prism's own documentation reports that far fewer Indian-language answers reach 90% than English ones, so the translation helps it decide without lowering the bar. If the translation fails, nothing is executed.
+In an Indian language, a yes has to hold twice. Mayura translates the answer, Prism reads both versions, and a hesitant word in either one blocks the approval. Prism's own documentation reports that far fewer Indian-language answers reach 90% than English ones, so the translation helps it decide without lowering the bar. It also catches what a word list cannot: Bengali, Telugu and Tamil put "if" and "not" inside the verb. If the translation fails, nothing is executed.
 
 ## Languages
 
-`src/lib/languages.ts` holds everything that depends on the language: the voice, the fixed sentences around the plan, how a time is said, and the examples. The language is stored with the run, so a plan started in Hindi stays in Hindi. A language is added to that table only when its whole journey is ready.
+`src/lib/languages.ts` holds everything that depends on the language: the voice, the fixed sentences around the plan, how a time is said, and the examples. The language is stored with the run, so a plan started in Hindi stays in Hindi. A language is added to that table only when every sentence, voice, time format and hesitant word it needs is there, and it reaches `main` only after `npm run check:site -- <site> <language code>` has passed with real Sarvam calls.
 
 Sarvam 105B sometimes puts an English subject above a letter in Hindi, and does it again when asked. Mayura then translates the subject. If a number changed on the way, or the translation fails, the subject stays as it was.
 
