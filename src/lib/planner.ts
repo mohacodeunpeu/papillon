@@ -240,7 +240,7 @@ First list the user's worries: every separate thing they have to deal with or as
 
 Tools:
 - create_event: a calendar block. Use it to reserve time for focused work or for an appointment whose time the user gave. Fill title, start_local (YYYY-MM-DDTHH:mm, in the future, waking hours), duration_minutes and notes. Put a short, specific agenda in notes.
-- draft_reply: an email, a message or a letter to someone, which the user can edit. Fill to, body and subject. Write the full text in the user's voice.
+- draft_reply: an email, a message or a letter to someone, which the user can edit. Fill to, body and subject. Write the full text in the user's voice, in plain paragraphs, never as a table. Say plainly what the user asks for. If it answers a bill or a letter, name its reference or account number and the amount, but never repeat what that letter asks of the user.
 - write_document: a finished text the user needs, such as a preparation sheet, an outline, a checklist or a speech. Fill title and body. Do the work itself in at most 250 words: never write about what the document should contain. Use plain lines, with "- " for lists.
 - focus_sprint: a timed session PAPILLON runs with the user, for work only the user can do, such as studying, tidying or finishing a project. Fill title with the smallest visible result to reach, duration_minutes (5 to 25) and notes with the first two or three physical steps, one per line.
 - create_task: a saved to-do. Use it only when none of the others moves the task forward. Fill title and notes, and make the title the smallest physical next step. If you can write the text or reserve the time, do that instead.
@@ -361,14 +361,25 @@ const reach = ({ action }: Proposal["tasks"][number]) =>
 /**
  * Keeps one task per worry. In real runs a letter came with a second task to send it, open it or think
  * about it, in every language and whatever the rules said, and that second task could rank first.
- * A plan whose numbers do not add up is left as it is.
+ * When a worry has no task, a number may simply be wrong, so then every task stays.
  */
-export function onePerWorry({ worries, tasks }: Proposal): Proposal["tasks"] {
-  const numbers = new Set(tasks.map(({ worry }) => worry));
-  if (!worries || worries.some((_, index) => !numbers.has(index + 1)) || numbers.size !== worries.length) return tasks;
-  return worries.map((_, index) =>
-    tasks.filter(({ worry }) => worry === index + 1).reduce((best, task) => (reach(task) > reach(best) ? task : best)),
-  );
+export function onePerWorry({ worries = [], tasks }: Proposal): Proposal["tasks"] {
+  const groups = worries.map((_, index) => tasks.filter(({ worry }) => worry === index + 1));
+  if (groups.length === 0 || groups.some((group) => group.length === 0)) return tasks;
+  return groups.map((group) => group.reduce((best, task) => (reach(task) > reach(best) ? task : best)));
+}
+
+/** What to tell the model when its tasks and its list of worries do not match. */
+export function unmatchedWorries({ worries, tasks }: Proposal): string[] {
+  if (!worries) return [];
+  const forgotten = worries.filter((_, index) => !tasks.some(({ worry }) => worry === index + 1));
+  const extra = tasks.some(({ worry }) => !worry || worry > worries.length);
+  return [
+    ...(forgotten.length > 0
+      ? [`No task has the number of: ${forgotten.join("; ")}. Write one, or leave it out of the worries if it is part of another one.`]
+      : []),
+    ...(extra ? ["There are more tasks than worries. List every separate worry, then write exactly one task for each."] : []),
+  ];
 }
 
 /** A task whose notes hold the address of a letter in the same plan only sends that letter. */

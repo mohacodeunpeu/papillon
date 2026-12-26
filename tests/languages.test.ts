@@ -3,7 +3,7 @@ import { demoProposal } from "@/lib/demo";
 import type { Action, Run } from "@/lib/domain";
 import { answer, approve, begin, openWork, spokenText, startRun } from "@/lib/engine/engine";
 import { buildIcs, parseIcs } from "@/lib/ics";
-import { LANGUAGE_CODES, LANGUAGES, matchLanguage, readLanguage } from "@/lib/languages";
+import { isWrittenIn, LANGUAGE_CODES, LANGUAGES, matchLanguage, readLanguage } from "@/lib/languages";
 import { plannerPrompt } from "@/lib/planner";
 import { createClient } from "@/lib/sarvam/client";
 import { decide } from "@/lib/sarvam/decide";
@@ -45,6 +45,18 @@ describe("choosing a language", () => {
     expect(readLanguage("hi-IN")).toBe("hi-IN");
     expect(readLanguage("xx-IN")).toBe("en-IN");
     expect(readLanguage(null)).toBe("en-IN");
+  });
+});
+
+describe("the language of a plan", () => {
+  it.each([
+    ["Northlight Energy को Payment Plan के लिए लिखें", true],
+    ["Northlight Energy-को लिखें", true],
+    ["Write to Northlight Energy about the bill", false],
+    ["Payment Plan Request", false],
+    ["Northlight Energy को write a letter about the second reminder", false],
+  ])("%s", (text, expected) => {
+    expect(isWrittenIn("hi-IN", text)).toBe(expected);
   });
 });
 

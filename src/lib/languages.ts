@@ -356,9 +356,12 @@ export function readLanguage(value: unknown): LanguageCode {
 
 /** Whether a text is in the script of the language. Names and addresses may stay in Latin letters. */
 export function isWrittenIn(language: LanguageCode, text: string): boolean {
-  const script = new RegExp(`\\p{Script=${LANGUAGES[language].script}}`, "u");
-  const letters = text.match(/\p{L}/gu) ?? [];
-  return letters.filter((letter) => script.test(letter)).length >= 0.6 * letters.length;
+  const { script } = LANGUAGES[language];
+  // Names from a bill stay in Latin letters. A real Tamil plan was refused for naming the sender twice.
+  const own = script === "Latin" ? text : text.replace(/\p{Lu}[\p{Script=Latin}\d]*/gu, "");
+  const letters = own.match(/\p{L}/gu) ?? [];
+  const native = letters.filter((letter) => usesScript(language, letter)).length;
+  return native > 0 && native >= 0.6 * letters.length;
 }
 
 /** Whether a text has at least one letter of the language, for short lines made mostly of names and numbers. */

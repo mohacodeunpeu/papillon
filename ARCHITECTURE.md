@@ -30,9 +30,9 @@ Sarvam 105B estimates urgency, impact and effort and prepares the action. It can
 5. `engine/executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
 6. A receipt exists only if every check passed. The spoken report is built from the receipt, not written by the model.
 
-The plan is read token by token, so each task shows up as soon as its title is complete. If code finds a problem in the answer, a second request names it. A third one follows only when there is still nothing to show. A stream that turns into nothing but blanks is stopped early, and after a cut stream the next request is a plain one. Only a validated plan is ever stored.
+The plan is read token by token, so each task shows up as soon as its title is complete. If code finds a problem in the answer, a second request names it. A third one follows only when there is still nothing to show. A stream that turns into blanks, or repeats itself, is stopped early, and after a cut stream the next request is a plain one. Only a validated plan is ever stored.
 
-The model lists the user's worries before it writes any task, and says which worry each task settles. Code keeps one task per worry: a letter if there is one, a plain to-do only if there is nothing better. Without this, a finished letter came with a second task to send it. If the numbers do not add up, no task is left out.
+The model lists the user's worries before it writes any task, and says which worry each task settles. Code keeps one task per worry: a letter if there is one, a plain to-do only if there is nothing better. Without this, a finished letter came with a second task to send it. When a worry has no task, or a task has no worry, the second request says so. A worry that still has none stops code from leaving anything out.
 
 The number check exists because of a real run: the model copied account 5520-118 as 5520-112, and the letter looked perfect.
 

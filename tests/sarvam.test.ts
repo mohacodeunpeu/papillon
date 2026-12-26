@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import { estimate, meter, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
-import { planningInput, propose, readProgress, type PlanProgress } from "@/lib/sarvam/plan";
+import { planningInput, propose, readProgress, runsAway, type PlanProgress } from "@/lib/sarvam/plan";
 import { plainText, readDocument } from "@/lib/sarvam/read-document";
 import { speak } from "@/lib/sarvam/speak";
 import { transcribe } from "@/lib/sarvam/transcribe";
@@ -222,6 +222,16 @@ describe("Sarvam 105B, read while it writes", () => {
     expect(await propose(client, "help", NOW, ZONE, "en-IN", () => undefined)).toEqual(proposal);
     expect(calls).toHaveLength(2);
     expect(read).toBeLessThan(20);
+  });
+
+  it.each([
+    ["one digit", "0".repeat(90), true],
+    ["a phrase", "and then the bill ".repeat(5), true],
+    ["blanks of two kinds", "\n ".repeat(45), true],
+    ["a line under a title", `Agenda\n${"-".repeat(40)}`, false],
+    ["a normal letter", "Dear Northlight Energy, I cannot pay 84.20 at once. Could I pay it in three parts, starting in January?", false],
+  ])("knows when a model repeats itself: %s", (_, text, expected) => {
+    expect(runsAway(text)).toBe(expected);
   });
 
   it("falls back to a plain request when the stream is cut", async () => {
