@@ -7,13 +7,13 @@ import {
   buildPlan,
   changesJsonSchema,
   changesSchema,
+  forgottenWorries,
   parseAction,
   plannerPrompt,
   proposalJsonSchema,
   proposalSchema,
   revisionPrompt,
   toRawAction,
-  unmatchedWorries,
   versionsJsonSchema,
   versionsSchema,
   type Changes,
@@ -274,7 +274,7 @@ export async function propose(
     const unspeakable = tasks.some(({ title, reason }) => `${title} ${reason}`.includes("@"))
       ? ["A title or a reason holds an email address. Use the name instead."]
       : [];
-    return { plan, problems: [...unmatchedWorries(proposal), ...unknown, ...greetings, ...unspeakable, ...downgraded] };
+    return { plan, problems: [...forgottenWorries(proposal), ...unknown, ...greetings, ...unspeakable, ...downgraded] };
   };
   try {
     let best: ReturnType<typeof review> | undefined;
@@ -329,7 +329,8 @@ export async function revise(
   ];
   const shorter = SHORTER.test(words);
   let problem = "revision failed validation";
-  /** Right, except for a number that became a blank. Shown only when the second try is no better. */
+  /** Used when the second try is no better: only a little shorter, or with a number that became a blank. */
+  let slight: Action | undefined;
   let blanked: Action | undefined;
   const apply = (changes: Changes): Action | null => {
     const changed = applyChanges(action, changes);
@@ -339,10 +340,14 @@ export async function revise(
     if (!revised) return null;
     const after = toRawAction(revised);
     if (JSON.stringify(after) === JSON.stringify(before)) problem = "nothing changed";
+    else if (losesText(before, after)) problem = "a text came back empty";
     else if (shorter && !isShorter(before, after)) problem = "it is not shorter";
     else if (checked.strangers.length > 0) {
       problem = `${checked.strangers.join(", ")} is not in the action. Copy every number exactly`;
       blanked ??= revised;
+    } else if (shorter && !isShorter(before, after, 0.8)) {
+      problem = "it is hardly shorter";
+      slight ??= revised;
     } else return revised;
     return null;
   };
@@ -374,7 +379,8 @@ export async function revise(
       const revised = apply({ changes: [{ field: versions.value!.field, value }] });
       if (revised) return revised;
     }
-    if (blanked) return blanked;
+    const spare = slight ?? blanked;
+    if (spare) return spare;
     throw new SarvamFailure("bad_revision", problem);
   } catch (error) {
     throw toFailure(error);
@@ -409,6 +415,10 @@ const TEXTS = ["title", "subject", "body", "notes"] as const;
 const SHORTER = /\b(?:short|shorter|shorten|briefer|concise)\b/i;
 
 /** Every text that changed has to be shorter. A short subject does not make up for a longer letter. */
-const isShorter = (before: RawAction, after: RawAction) =>
+const isShorter = (before: RawAction, after: RawAction, share = 1) =>
   after.duration_minutes < before.duration_minutes ||
-  TEXTS.every((field) => after[field] === before[field] || after[field].length < before[field].length);
+  TEXTS.every((field) => after[field] === before[field] || after[field].length < before[field].length * share);
+
+/** A real run in Marathi shortened a subject to "...". Only notes may be removed. */
+const losesText = (before: RawAction, after: RawAction) =>
+  (["title", "subject", "body"] as const).some((field) => /\p{L}/u.test(before[field]) && !/\p{L}/u.test(after[field]));

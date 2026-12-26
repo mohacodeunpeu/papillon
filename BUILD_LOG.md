@@ -91,6 +91,7 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - With that list, one plan of 20 forgot the project the user had named. Code now sees a worry without a task and asks again
 - One answer repeated itself until the token budget was gone, which took seven seconds. The stream is now cut as soon as the text only repeats
 - A shorter subject came back with account 5520-112 instead of 5520-118. The number check caught it, but left the user a blank to fill in. The change is now asked for again, with the wrong number named
+- In a test of the Marathi version, a subject was "shortened" to "...". Code now refuses an edit that leaves a title, a subject or a letter without a word, and asks for a clearly shorter text
 - A task gave the deadline as 4 January 2026 when the bill says 2027. The number check missed it, because 2026 is also on the bill. It now compares the year of each date
 - A test letter greeted the person who signs it. Code now sees this and asks again
 - One plan of 20 was lost on a preview, because the model wrote only blanks twice in a row. A plan now gets a third try, and blanks stop each one within moments instead of after seven seconds

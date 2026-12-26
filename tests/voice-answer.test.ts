@@ -137,6 +137,19 @@ describe("spoken change", () => {
     await expect(revise(client, letter, "make it shorter", NOW, ZONE)).rejects.toMatchObject({ code: "bad_revision" });
   });
 
+  it("wants a clearly shorter text, and takes a slightly shorter one only when there is no other", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan request for account 5520-118", body: "Hello" };
+    const slight = "Payment plan request, account 5520-118";
+    const revised = async (...versions: string[]) => {
+      let request = 0;
+      const client = createClient((async () =>
+        streamed((request += 1) === 1 ? changes(["subject", slight]) : JSON.stringify({ field: "subject", versions }))) as typeof fetch);
+      return (await revise(client, letter, "Make the subject shorter", NOW, ZONE)) as { subject: string };
+    };
+    expect((await revised("...", "Payment plan, 5520-118")).subject).toBe("Payment plan, 5520-118");
+    expect((await revised("...", "—")).subject).toBe(slight);
+  });
+
   it("asks again when a number was copied wrong", async () => {
     const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan for account 5520-118", body: "Hello" };
     const bodies: string[] = [];
