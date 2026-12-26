@@ -84,7 +84,7 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 **Measured**
 
 - The benchmark ran on the public site at 01:06: 20 requests of 20 became a plan, 15 first moves were verified and 5 sprints were started. Median 841 ms, 95th percentile 2.7 s: `BENCHMARKS.md`. It measured the code of 25 December, before the changes below
-- On a preview at 03:08, with one task per worry: 20 requests of 20 became a plan, median 864 ms, 95th percentile 1.3 s, and the full English journey passed 10 steps of 10
+- On a preview at 03:20, with one task per worry: 20 requests of 20 became a plan, median 1.0 s, 95th percentile 1.5 s, and the full English journey passed 10 steps of 10
 - The token count that the daily budget relies on arrives with real streamed answers. A plan used about 1,600 to 1,800 tokens in and 160 to 680 out
 
 **Found and fixed**
@@ -100,6 +100,8 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 - One plan of 20 was lost on a preview, because the model wrote only blanks twice in a row. A plan now gets a third try, and blanks stop each one within moments instead of after seven seconds
 - In a test of the Tamil version, which is not public yet, "make it 6 pm" was taken as unclear. A change needed the same 90% as a yes, although it executes nothing. It now needs 60%, and a yes still needs 90%
 - "Make the subject shorter" still came back unchanged at times. The second try now gives the line, its number of words and a limit, asks for three versions, and code takes the first one that is really shorter
+- A letter to the electricity company asked "Can you not pay everything at once?", the question that the bill asks the customer. Code now compares the questions in a letter with the document and asks again
+- The tests of this night used up the whole daily budget, which the public site shares, so real Sarvam calls stopped for visitors too. A preview now stops at half of the cap
 
 **Not done**
 
