@@ -94,9 +94,12 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 **Found and fixed**
 
 - Two titles promised more than PAPILLON does: "Send the invoice to the customer" and "Book the moving company" only wrote a text. The rules now say that a title never promises to send, book, pay or cancel
-- Plans for a single bill came with filler, such as a sheet that copies the bill. The rules now ask for one task unless a second one does other real work
+- Plans for a single bill came with filler, such as an event to "open the email, check it and send it". New rules did not stop it. Sarvam Prism now reads the finished plan and leaves out what adds nothing to a text that is already written
+- A task gave the deadline as 4 January 2026 when the bill says 2027. The number check missed it, because 2026 is also on the bill. It now compares the year of each date
+- A test letter greeted the person who signs it. Code now sees this and asks again
+- One plan of 20 was lost on a preview, because the model wrote only blanks twice in a row. A plan now gets a third try, and blanks stop each one within moments instead of after seven seconds
 - In a test of the Tamil version, which is not public yet, "make it 6 pm" was taken as unclear. A change needed the same 90% as a yes, although it executes nothing. It now needs 60%, and a yes still needs 90%
-- "Make the subject shorter" still came back unchanged in Hindi and Bengali. The model now says first what was asked, and is shown the value it repeated
+- "Make the subject shorter" still came back unchanged at times. The second try now asks for three versions, and code takes the first one that is really shorter
 
 **Not done**
 

@@ -107,24 +107,42 @@ describe("spoken change", () => {
       const body = JSON.parse(init.body as string) as { reasoning_effort: unknown; messages: { content: string }[] };
       reasoning.push(body.reasoning_effort);
       lastMessage = body.messages.at(-1)!.content;
-      return Response.json(changes(["title", reasoning.length === 1 ? ACTION.title : "Preparation"]));
+      return Response.json(
+        reasoning.length === 1
+          ? changes(["title", ACTION.title])
+          : chat({ field: "title", versions: [ACTION.title, "Preparation", "Get ready"] }),
+      );
     }) as typeof fetch);
     expect(await revise(client, ACTION, "a clearer title", NOW, ZONE)).toEqual({ ...ACTION, title: "Preparation" });
     // Quick first, then with some thought.
     expect(reasoning).toEqual([null, "low"]);
-    expect(lastMessage).toContain(`title is already "${ACTION.title}"`);
+    expect(lastMessage).toContain("nothing changed");
+  });
+
+  it("does not take a longer text for a shorter one", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan request", body: "Hello" };
+    let request = 0;
+    const client = createClient((async () => {
+      request += 1;
+      return Response.json(
+        request === 1
+          ? changes(["subject", "A request for a payment plan"])
+          : chat({ field: "subject", versions: ["Payment plan requests", "Payment plan", "Plan"] }),
+      );
+    }) as typeof fetch);
+    expect(await revise(client, letter, "Make the subject shorter", NOW, ZONE)).toEqual({ ...letter, subject: "Payment plan" });
   });
 
   it("passes on what the user said in English when it was said in another language", async () => {
     const { client, bodies } = network(changes(["title", "तैयारी"]));
-    await revise(client, ACTION, "शीर्षक छोटा करो", NOW, ZONE, "Make the title shorter");
+    await revise(client, { ...ACTION, title: "इंटरव्यू की तैयारी" }, "शीर्षक छोटा करो", NOW, ZONE, "Make the title shorter");
     expect(JSON.stringify(bodies[0])).toContain("Make the title shorter");
   });
 
   it("turns a number nobody said into a blank", async () => {
     const letter: Action = { tool: "draft_reply", to: "", subject: "Account 5520-118", body: "Hello" };
     const { client } = network(changes(["subject", "About 5520-112"]));
-    expect(await revise(client, letter, "shorter subject", NOW, ZONE)).toEqual({ ...letter, subject: "About [5520-112 ?]" });
+    expect(await revise(client, letter, "name my account in the subject", NOW, ZONE)).toEqual({ ...letter, subject: "About [5520-112 ?]" });
   });
 
   it.each([

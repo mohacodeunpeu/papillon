@@ -224,7 +224,10 @@ async function walk() {
     const result = await reply(script.change(action));
     expect(result.kind === "changed", `understood as ${result.kind}`);
     expect((await pending()).state === "APPROVAL", "the change was executed without a new approval");
-    return { value: null, detail: `offered back for approval: ${JSON.stringify(result.action).slice(0, 160)}` };
+    const wanted = action.tool === "create_event" ? "startLocal" : action.tool === "draft_reply" ? "subject" : "title";
+    const [old, changed] = [action, result.action].map((version) => JSON.stringify((version as Record<string, unknown>)[wanted]));
+    expect(old !== changed, `${wanted} is still ${old}`);
+    return { value: null, detail: `offered back for approval: ${wanted} ${old} is now ${changed}` };
   }).catch(() => undefined);
 
   const done = await step(`Answer "${script.yes}"`, judge, async () => {

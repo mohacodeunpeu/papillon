@@ -102,11 +102,9 @@ const editable = (name: ToolName) =>
 
 /**
  * A spoken change names the fields it touches. The rest of the action never goes through the model.
- * It says first what was asked: without that, real runs in Hindi and Bengali copied the old value.
  */
 export const changesJsonSchema = (name: ToolName) =>
   object({
-    request: line("What the user wants changed, in one short English sentence"),
     changes: {
       type: "array",
       minItems: 1,
@@ -120,9 +118,19 @@ export const changesJsonSchema = (name: ToolName) =>
 export const changesSchema = z.object({
   changes: z.array(z.object({ field: z.string(), value: z.string() })).min(1),
 });
+export type Changes = z.infer<typeof changesSchema>;
+
+/** For a second try, when the first gave back what was already there: three versions, so code has a choice. */
+export const versionsJsonSchema = (name: ToolName) =>
+  object({
+    field: { type: "string", enum: editable(name) },
+    versions: { type: "array", minItems: 3, maxItems: 3, items: text("A complete new value of that field") },
+  });
+
+export const versionsSchema = z.object({ field: z.string(), versions: z.array(z.string()).min(1) });
 
 /** Returns null when a change names a field this tool does not have. */
-export function applyChanges(action: Action, { changes }: z.infer<typeof changesSchema>): RawAction | null {
+export function applyChanges(action: Action, { changes }: Changes): RawAction | null {
   const fields = editable(action.tool);
   if (!changes.every(({ field }) => fields.includes(field))) return null;
   const patch = changes.map(({ field, value }) => [field, field === "duration_minutes" ? Number.parseInt(value, 10) : value]);
@@ -243,7 +251,7 @@ Rules:
 - Write amounts exactly as given, and add no currency that is not there.
 - If the user mentions several items without details, such as "three emails", make one task for them.
 - There is always at least one task. If the user only says how they feel, make it a focus_sprint of 5 minutes: write down everything that is on their mind.
-- title says what gets done, in words the user would use, such as "Write to the agency". It never names a tool, a task or a draft. PAPILLON writes texts but does not send, book, pay or cancel, so a title never promises that: "Write to the moving company", not "Book the moving company".
+- title says what gets done, in words the user would use, such as "Write to the agency". It never names a tool, a task or a draft. PAPILLON writes texts but does not send, book, pay or cancel, so a title never promises that: "Write to the moving company", not "Book the moving company", and "Write to the gym to cancel", not "Cancel the gym".
 - Fill in every field of every task, and every field of its action.
 - effort_minutes is the time the prepared action itself needs from the user, not the whole project.
 - urgency and impact are integers from 1 (low) to 5 (high).

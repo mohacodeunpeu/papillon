@@ -50,7 +50,7 @@ Finished work opens in your own apps with everything filled in: Google Calendar,
 | Saaras v4 | Turns your voice into text |
 | Document AI (Sarvam Vision) | Reads the photo or PDF |
 | Sarvam 105B | Breaks it into tasks, prepares each action and applies spoken changes |
-| Sarvam Prism | Decides whether your spoken answer was a clear yes, with a probability |
+| Sarvam Prism | Decides whether your spoken answer was a clear yes, with a probability, and leaves out tasks that add nothing to a text already written |
 | Bulbul v4 Flash | Reads the move and the receipt aloud |
 | Mayura | Translates a spoken answer given in an Indian language, so that a yes is checked in both languages |
 
