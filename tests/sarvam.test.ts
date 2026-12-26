@@ -9,6 +9,7 @@ import { speak } from "@/lib/sarvam/speak";
 import { transcribe } from "@/lib/sarvam/transcribe";
 import { countPages } from "@/lib/server/pdf";
 import { SqliteStore } from "@/lib/server/sqlite-store";
+import { sse } from "./stream";
 
 // These tests drive the real SDK against a fake network. They prove the request contract and the
 // error handling, not that Sarvam answers. scripts/check-sarvam.ts does that with a real key.
@@ -24,15 +25,7 @@ interface Call {
 
 function network(...replies: { status?: number; json?: unknown; stream?: BodyInit }[]) {
   const calls: Call[] = [];
-  /** Sarvam Prism, asked which tasks of a finished plan are real work. It finds them all useful unless told otherwise. */
-  const judged: { states: Record<string, unknown>[]; shares: Record<string, number> } = { states: [], shares: {} };
   const impl = (async (input: string | URL | Request, init?: RequestInit) => {
-    if (String(input).endsWith("/v2/systemone")) {
-      const { state, questions } = JSON.parse(String(init?.body)) as Record<"state" | "questions", Record<string, unknown>>;
-      judged.states.push(state);
-      const answers = Object.fromEntries(Object.keys(questions).map((key) => [key, { type: "noul", noul: judged.shares[key] ?? 0.95 }]));
-      return Response.json({ model: "sarvam-prism", answers, usage: { input_tokens: 500, output_tokens: 0 } });
-    }
     calls.push({ url: String(input), headers: new Headers(init?.headers), body: init?.body });
     const reply = replies[Math.min(calls.length, replies.length) - 1]!;
     if (reply.stream !== undefined) {
@@ -40,7 +33,7 @@ function network(...replies: { status?: number; json?: unknown; stream?: BodyIni
     }
     return Response.json(reply.json, { status: reply.status ?? 200 });
   }) as typeof fetch;
-  return { calls, judged, client: createClient(impl) };
+  return { calls, client: createClient(impl) };
 }
 
 const chat = (content: string | null) => ({
@@ -168,24 +161,15 @@ describe("Sarvam 105B", () => {
     expect(String(calls[1]!.body)).toContain("The letter from Sam Rivers also greets Sam Rivers");
   });
 
-  it("leaves out a task that adds nothing to a text in the same plan", async () => {
-    const plan = demoProposal(NOW, ZONE);
-    const { client, judged } = network({ json: chat(JSON.stringify(plan)) });
-    judged.shares = { task_0: 0.05, task_1: 0.6 };
-    const { tasks } = await propose(client, "help", NOW, ZONE, "en-IN");
-    const others = plan.tasks.filter(({ action }) => action.tool !== "draft_reply");
-    expect(tasks).toEqual(plan.tasks.filter((task) => task !== others[0]));
-    expect(judged.states[0]).toMatchObject({ user_said: "help", other_tasks: { task_0: { title: others[0]!.title } } });
-  });
-
-  it("does not ask when the plan has one task, or no text", async () => {
-    const plan = demoProposal(NOW, ZONE);
-    const events = plan.tasks.filter(({ action }) => action.tool === "create_event" || action.tool === "focus_sprint");
-    for (const tasks of [[plan.tasks[0]!], events]) {
-      const { client, judged } = network({ json: chat(JSON.stringify({ ...plan, tasks })) });
-      expect((await propose(client, "help", NOW, ZONE, "en-IN")).tasks).toEqual(tasks);
-      expect(judged.states).toEqual([]);
-    }
+  it("asks again when a line that is read aloud holds an email address", async () => {
+    const reply = demoProposal(NOW, ZONE).tasks.find(({ action }) => action.tool === "draft_reply")!;
+    const about = (reason: string) => ({ summary: "A bill", tasks: [{ ...reply, reason }] });
+    const { client, calls } = network(
+      { json: chat(JSON.stringify(about("The letter to help@northlight.example is ready."))) },
+      { json: chat(JSON.stringify(about("The letter to Northlight is ready."))) },
+    );
+    expect(await propose(client, "pay help@northlight.example", NOW, ZONE, "en-IN")).toEqual(about("The letter to Northlight is ready."));
+    expect(String(calls[1]!.body)).toContain("Use the name instead");
   });
 
   it("logs which field was refused, and never what the user or the model wrote", async () => {
@@ -203,10 +187,6 @@ describe("Sarvam 105B", () => {
 
 describe("Sarvam 105B, read while it writes", () => {
   const proposal = demoProposal(NOW, ZONE);
-  const sse = (text: string) =>
-    `${(text.match(/[^]{1,40}/g) ?? [])
-      .map((content) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`)
-      .join("")}data: [DONE]\n\n`;
 
   it("reports the summary and each task title as they arrive", async () => {
     const { client, calls } = network({ stream: sse(JSON.stringify(proposal)) });
@@ -224,8 +204,7 @@ describe("Sarvam 105B, read while it writes", () => {
     const costs: (number | null)[] = [];
     await propose(client, "help", NOW, ZONE, "en-IN", () => undefined, (inr) => costs.push(inr));
     expect(json(calls[0])).toMatchObject({ stream_options: { include_usage: true } });
-    // Then the question to Sarvam Prism.
-    expect(costs).toEqual([estimate.chat(3000, 600), estimate.decision(500)]);
+    expect(costs).toEqual([estimate.chat(3000, 600)]);
   });
 
   it("stops reading when the model writes nothing but blanks", async () => {
