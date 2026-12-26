@@ -159,3 +159,7 @@ export function isWrittenIn(language: LanguageCode, text: string): boolean {
   const letters = text.match(/\p{L}/gu) ?? [];
   return letters.filter((letter) => script.test(letter)).length >= 0.6 * letters.length;
 }
+
+/** Whether a text has at least one letter of the language, for short lines made mostly of names and numbers. */
+export const usesScript = (language: LanguageCode, text: string): boolean =>
+  new RegExp(`\\p{Script=${LANGUAGES[language].script}}`, "u").test(text);

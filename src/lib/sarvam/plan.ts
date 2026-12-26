@@ -1,8 +1,8 @@
 import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
-import { checkFacts, checkPlanFacts } from "../facts";
-import { isWrittenIn, languageOf, type LanguageCode } from "../languages";
+import { checkFacts, checkPlanFacts, greetsItsSender } from "../facts";
+import { isWrittenIn, languageOf, usesScript, type LanguageCode } from "../languages";
 import {
   applyChanges,
   buildPlan,
@@ -14,10 +14,15 @@ import {
   proposalSchema,
   revisionPrompt,
   toRawAction,
+  versionsJsonSchema,
+  versionsSchema,
+  type Changes,
   type Proposal,
+  type RawAction,
 } from "../planner";
 import { estimate } from "./budget";
 import { SarvamFailure, toFailure } from "./errors";
+import { withoutFiller } from "./filler";
 
 /** Starter-plan ceiling for sarvam-105b. Reasoning tokens count against it. */
 export const MAX_OUTPUT_TOKENS = 4096;
@@ -55,13 +60,14 @@ function configuredReasoning(): Reasoning {
 }
 
 /** What the model wrote, or why it cannot be used. The problem names fields, never their content. */
-type Answer<T> = { value: T; problem?: undefined } | { value?: undefined; problem: string };
+type Answer<T> = { value: T; problem?: undefined; dropped?: undefined } | { value?: undefined; problem: string; dropped?: true };
 
 interface Format<T> {
   name: string;
   jsonSchema: Record<string, unknown>;
   schema: z.ZodType<T>;
   maxTokens?: number;
+  temperature?: number;
 }
 
 const requestFor = <T>(
@@ -71,7 +77,7 @@ const requestFor = <T>(
 ) => ({
   model: "sarvam-105b" as const,
   messages,
-  temperature: 0.3,
+  temperature: format.temperature ?? 0.3,
   max_tokens: format.maxTokens ?? MAX_OUTPUT_TOKENS,
   // The docs turn reasoning off on sarvam-105b with an explicit null, which the SDK type omits.
   // requestOptions.additionalBodyParameters is not an option: sarvamai 1.1.25 ignores it here.
@@ -131,6 +137,7 @@ async function askLive<T>(
   let content = "";
   let finish: string | null | undefined;
   let usage: unknown;
+  let runaway = false;
   try {
     const chunks = await client.chat.completionsV2(
       { ...requestFor(messages, reasoning, format), stream: true, stream_options: { include_usage: true } },
@@ -145,7 +152,8 @@ async function askLive<T>(
       if (!piece) continue;
       content += piece;
       // Blanks are always legal JSON, so a strict schema alone never stops a model that only writes blanks.
-      if (RUNAWAY.test(content)) break;
+      runaway = RUNAWAY.test(content);
+      if (runaway) break;
       if (piece.includes('"')) onText(content);
     }
   } catch (error) {
@@ -155,11 +163,13 @@ async function askLive<T>(
     const { code, internal } = toFailure(error);
     if (code !== "unavailable" && code !== "bad_request") throw error;
     console.warn(`[sarvam] ${format.name} stream failed: ${code} ${internal}`);
-    return { problem: "the connection dropped" };
+    return { problem: "the connection dropped", dropped: true };
   } finally {
     report(format.name, usage, onCost);
   }
-  return parseContent(content, finish, format);
+  const answer = parseContent(content, finish, format);
+  const cut = answer.problem !== undefined && !finish && !runaway;
+  return cut ? { ...answer, dropped: true } : answer;
 }
 
 function parseContent<T>(
@@ -219,6 +229,9 @@ export function readProgress(partial: string): PlanProgress {
 export const planningInput = (intention: string, document?: string) =>
   document ? `${intention}\n\n<document>\n${document}\n</document>` : intention;
 
+/** How often a plan is asked for. The third time only when there is nothing usable to show yet. */
+export const PLAN_TRIES = 3;
+
 /**
  * Sarvam 105B with a strict JSON schema. The result is a proposal, never an instruction to execute.
  * An answer with a problem that code can see gets one more try, with the problem named.
@@ -236,43 +249,53 @@ export async function propose(
     { role: "system", content: plannerPrompt(now, timeZone, language) },
     { role: "user", content: input },
   ];
-  const reasoning = configuredReasoning();
   const format = { name: "papillon_plan", jsonSchema: proposalJsonSchema, schema: proposalSchema };
   const review = (proposal: Proposal) => {
     const { plan, strangers } = checkPlanFacts(proposal, input, now);
     const { downgraded } = buildPlan(proposal, now, timeZone);
     const spoken = proposal.tasks.map(({ title, reason }) => `${title} ${reason}`).join(" ");
     const wrongLanguage = isWrittenIn(language, spoken) ? [] : [`It is not written in ${languageOf(language).name}.`];
-    if (strangers.length + downgraded.length + wrongLanguage.length > 0) {
-      const count = `${strangers.length} unknown numbers, ${wrongLanguage.length} wrong language`;
+    if (proposal.tasks.some(({ action }) => action.subject && isWrittenIn(language, action.body) && !usesScript(language, action.subject))) {
+      wrongLanguage.push(`The subject of a letter is not in ${languageOf(language).name}, the language of its text.`);
+    }
+    const confused = proposal.tasks.flatMap(({ action }) => greetsItsSender(action) ?? []);
+    if (strangers.length + downgraded.length + confused.length + wrongLanguage.length > 0) {
+      const count = `${strangers.length} unknown facts, ${confused.length} wrong greetings, ${wrongLanguage.length} wrong language`;
       console.warn(`[sarvam] ${format.name}: ${count}; ${downgraded.join("; ")}`);
     }
     const unknown = strangers.length > 0 ? [`These are not in what the user gave you: ${strangers.join(", ")}.`] : [];
-    return { plan, problems: [...wrongLanguage, ...unknown, ...downgraded] };
+    const greetings = confused.map((name) => `The letter from ${name} also greets ${name}. Greet the person or company it goes to.`);
+    return { plan, problems: [...wrongLanguage, ...unknown, ...greetings, ...downgraded] };
   };
   try {
-    // Reasoning can use up the token budget and leave no JSON, so the one retry runs without it.
-    const first = onProgress
-      ? await askLive(client, messages, reasoning, format, (text) => onProgress(readProgress(text)), onCost)
-      : await ask(client, messages, reasoning, format, onCost);
-    const draft = first.value && review(first.value);
-    if (draft?.problems.length === 0) return draft.plan;
+    let best: ReturnType<typeof review> | undefined;
+    // Streaming shows the plan as it is written, and notices at once when the model only writes blanks.
+    let stream = onProgress !== undefined;
+    for (let tries = 1; tries <= PLAN_TRIES; tries++) {
+      // Reasoning can use up the token budget and leave no JSON, so only the first try has it.
+      const reasoning = tries === 1 ? configuredReasoning() : "off";
+      const show = (text: string) => tries === 1 && onProgress?.(readProgress(text));
+      const request = stream
+        ? askLive(client, messages, reasoning, format, show, onCost)
+        : ask(client, messages, reasoning, format, onCost);
+      const answer: Answer<Proposal> = await request.catch((error: unknown) => {
+        // A usable draft is still worth showing when a later request fails.
+        if (!best) throw error;
+        return { problem: "the request failed" };
+      });
+      const reviewed = answer.value && review(answer.value);
+      if (reviewed && (!best || reviewed.problems.length <= best.problems.length)) best = reviewed;
+      if (best && (tries > 1 || best.problems.length === 0)) break;
 
-    const problem = draft ? draft.problems.join(" ") : first.problem;
-    if (first.value) messages.push({ role: "assistant", content: JSON.stringify(first.value) });
-    messages.push({
-      role: "user",
-      content: `That answer cannot be used yet. ${problem} Write the complete plan again, with every field filled in and every number copied exactly. ${languageOf(language).writing}`,
-    });
-    const second = await ask(client, messages, "off", format, onCost).catch((error: unknown) => {
-      // A usable draft is still worth showing when the second request fails.
-      if (!draft) throw error;
-      return { value: undefined };
-    });
-    const repaired = second.value && review(second.value);
-    const best = repaired && (!draft || repaired.problems.length <= draft.problems.length) ? repaired : draft;
-    if (!best) throw new SarvamFailure("bad_response", "plan failed validation twice");
-    return best.plan;
+      if (answer.dropped) stream = false;
+      if (answer.value) messages.push({ role: "assistant", content: JSON.stringify(answer.value) });
+      messages.push({
+        role: "user",
+        content: `That answer cannot be used yet. ${best?.problems.join(" ") ?? answer.problem} Write the complete plan again, with every field filled in and every number copied exactly. ${languageOf(language).writing}`,
+      });
+    }
+    if (!best) throw new SarvamFailure("bad_response", `plan failed validation ${PLAN_TRIES} times`);
+    return await withoutFiller(client, best.plan, input, onCost);
   } catch (error) {
     throw toFailure(error);
   }
@@ -291,46 +314,58 @@ export async function revise(
   english?: string,
   onCost?: OnCost,
 ): Promise<Action> {
-  const current = JSON.stringify(toRawAction(action));
-  const format = {
-    name: "papillon_changes",
-    jsonSchema: changesJsonSchema(action.tool),
-    schema: changesSchema,
-    maxTokens: MAX_REVISION_TOKENS,
-  };
+  const before = toRawAction(action);
   const messages: SarvamAI.ChatCompletionRequestMessage[] = [
     { role: "system", content: revisionPrompt(now, timeZone) },
-    {
-      role: "user",
-      content: JSON.stringify({
-        action: toRawAction(action),
-        user_said: words,
-        ...(english && { user_said_in_english: english }),
-      }),
-    },
+    { role: "user", content: JSON.stringify({ action: before, user_said: words, ...(english && { user_said_in_english: english }) }) },
   ];
+  const shorter = SHORTER.test(english ?? words);
+  let problem = "revision failed validation";
+  const apply = (changes: Changes): Action | null => {
+    const changed = applyChanges(action, changes);
+    const checked = changed && checkFacts(changed, `${JSON.stringify(before)} ${words} ${english ?? ""}`, now).action;
+    const revised = checked && parseAction(checked, "", now, timeZone);
+    if (!revised) return null;
+    const after = toRawAction(revised);
+    if (JSON.stringify(after) === JSON.stringify(before)) problem = "nothing changed";
+    else if (shorter && !isShorter(before, after)) problem = "it is not shorter";
+    else return revised;
+    return null;
+  };
   try {
     // A small edit that the user is waiting for, so the first try runs without reasoning.
-    const attempt = async (reasoning: Reasoning) => {
-      const { value } = await ask(client, messages, reasoning, format, onCost);
-      const changed = value && applyChanges(action, value);
-      const checked = changed && checkFacts(changed, `${current} ${words} ${english ?? ""}`, now).action;
-      const revised = checked && parseAction(checked, "", now, timeZone);
-      if (!revised) return { problem: "revision failed validation" };
-      if (JSON.stringify(toRawAction(revised)) !== current) return { revised };
-      return { problem: "nothing changed", same: value.changes.map(({ field, value }) => `${field} is already "${value}"`) };
-    };
-    const first = await attempt("off");
-    if (first.revised) return first.revised;
-    // Seen in real runs in Hindi, Bengali, Marathi and Telugu: "make it shorter" came back word for word.
+    const changes = await ask(client, messages, "off", {
+      name: "papillon_changes",
+      jsonSchema: changesJsonSchema(action.tool),
+      schema: changesSchema,
+      maxTokens: MAX_REVISION_TOKENS,
+    }, onCost);
+    const first = changes.value && apply(changes.value);
+    if (first) return first;
+    // Seen in real runs in five languages: "make it shorter" came back word for word.
     messages.push({
       role: "user",
-      content: `That did not work: ${[first.problem, ...(first.same ?? [])].join(". ")}. The user said "${english ?? words}". Answer with a value that is clearly different from the current one.`,
+      content: `That did not work: ${problem}. The user said "${english ?? words}". Pick the one field this is about and write three different new versions of it.${shorter ? " Each one has fewer words than the current value." : ""}`,
     });
-    const { revised, problem } = await attempt("low");
-    if (!revised) throw new SarvamFailure("bad_revision", problem);
-    return revised;
+    const versions = await ask(client, messages, "low", {
+      name: "papillon_versions",
+      jsonSchema: versionsJsonSchema(action.tool),
+      schema: versionsSchema,
+      maxTokens: MAX_REVISION_TOKENS,
+      temperature: 0.7,
+    }, onCost);
+    for (const value of versions.value?.versions ?? []) {
+      const revised = apply({ changes: [{ field: versions.value!.field, value }] });
+      if (revised) return revised;
+    }
+    throw new SarvamFailure("bad_revision", problem);
   } catch (error) {
     throw toFailure(error);
   }
 }
+
+const SHORTER = /\b(?:short|shorter|shorten|briefer|concise)\b/i;
+
+const isShorter = (before: RawAction, after: RawAction) =>
+  after.duration_minutes < before.duration_minutes ||
+  (["title", "subject", "body", "notes"] as const).some((field) => after[field].length < before[field].length);

@@ -24,6 +24,8 @@ describe("numbers the user never gave", () => {
     "Three parts, or 12 parts, 100% paid",
     "On 2027-01-04, or 04/01/2027, at 18:00",
     "In 2026 or 2027",
+    "By 4 January 2027, about October to November 2026",
+    "Letter of 21 December 2026, sent to help@northlight.example.",
     "84,20 due for 1250 kWh",
     "खाता ५५२०-११८, राशि ८४.२०",
   ])("accepts %j", (body) => expect(strangers(body)).toEqual([]));
@@ -31,6 +33,12 @@ describe("numbers the user never gave", () => {
   it.each([
     ["84.21 due", "84.21"],
     ["by 4 January 2020", "2020"],
+    ["by 4 January 2026", "2026"],
+    ["by January 4, 2026", "2026"],
+    ["৪ জানুয়ারি ২০২৬", "২০২৬"],
+    ["4 जनवरी 2026 तक", "2026"],
+    ["on 2026-01-04", "2026-01-04"],
+    ["write to সাহায্য@northlight.example", "সাহায্য@northlight.example"],
     ["on 04/01/2020", "04/01/2020"],
     ["খাতা ৫৫২০-১১২", "৫৫২০-১১২"],
   ])("refuses %j", (body, number) => expect(strangers(body)).toEqual([number]));

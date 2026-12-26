@@ -24,13 +24,13 @@ flowchart LR
 Sarvam 105B estimates urgency, impact and effort and prepares the action. It cannot execute anything.
 
 1. `planner.ts` gives the model one strict JSON schema per tool and validates the answer with Zod. An event with an impossible or past date becomes a plain task.
-2. `facts.ts` compares every number and email address in the plan with the user's words and document. One that is in neither becomes a `[blank]`.
+2. `facts.ts` compares every number and email address in the plan with the user's words and document. One that is in neither becomes a `[blank]`, and so does the year of a date that contradicts them.
 3. `priority.ts` ranks tasks with a fixed formula, so the same estimates always give the same first move.
 4. `authorize` in `engine/engine.ts` re-checks the values the user approved: same tool, valid fields, future date, no `[blanks]`.
 5. `engine/executor.ts` runs the tool, reads the result back from storage and compares it with the approval.
 6. A receipt exists only if every check passed. The spoken report is built from the receipt, not written by the model.
 
-The plan is read token by token, so each task shows up as soon as its title is complete. If the stream is cut, or code finds a problem in the answer, one plain request follows that names the problem. A stream that turns into nothing but blanks is stopped early. Only a validated plan is ever stored.
+The plan is read token by token, so each task shows up as soon as its title is complete. If code finds a problem in the answer, a second request names it. A third one follows only when there is still nothing to show. A stream that turns into nothing but blanks is stopped early, and after a cut stream the next request is a plain one. Sarvam Prism then reads the plan and leaves out tasks that only open, check or send a text the plan already wrote. If it does not answer, the plan stays as it is. Only a validated plan is ever stored.
 
 The number check exists because of a real run: the model copied account 5520-118 as 5520-112, and the letter looked perfect.
 
@@ -113,6 +113,7 @@ Contracts read from docs.sarvam.ai on 24 December 2026.
 | Planning | `sarvam-105b` | `POST /v2/chat/completions` | 4,096 output tokens, low reasoning, streamed |
 | Spoken changes | `sarvam-105b` | `POST /v2/chat/completions` | 2,048 output tokens, no reasoning |
 | Spoken answers | `sarvam-prism` | `POST /v2/systemone` | One choice question |
+| Real work or filler | `sarvam-prism` | `POST /v2/systemone` | One yes-or-no question per task beside a text |
 | Speech | `bulbul:v4-flash` | `POST /text-to-speech` | 2,500 characters, `en-IN` |
 
 Each adapter in `src/lib/sarvam` uses the official `sarvamai` SDK, sets a timeout, retries once at most, validates the response and maps errors to a message that is safe to show. `budget.ts` reserves the worst-case cost before each call and refuses calls above a daily or per-session cap. After a plan or a spoken change, it reads the token count from the answer and gives the rest back. A request that failed or did not say what it used counts as the worst case.
