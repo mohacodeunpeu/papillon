@@ -14,7 +14,8 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 
 ## P1: makes it better
 
-- [ ] Run the benchmark, then tune the prompt and reasoning level from the results
+- [x] Run the benchmark on the public site
+- [ ] Tune the prompt from the results, then run it again
 - [ ] Compare `sarvam-105b` latency with reasoning low and off
 - [x] Approve, refuse or change the action by voice, guarded by Sarvam Prism
 - [x] Focus sprints and written documents

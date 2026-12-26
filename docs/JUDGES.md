@@ -40,6 +40,7 @@ Each call has a timeout, one retry, a validated response and a reserved cost. A 
 - Tested automatically: the state machine, approval, tampered results, double clicks, two writers on one database, every Sarvam request and error against a stubbed network.
 - Tested by hand in Chrome, on desktop and phone sizes: the guided demo, also with the connection cut.
 - Tested on the public site with real Sarvam calls: [one full journey in English](LIVE_CHECK.md), 10 steps of 10, from a photo of an invented bill to the spoken receipt. One visit, with a synthetic voice.
+- Measured on the public site with real Sarvam calls: [20 requests in English](../BENCHMARKS.md). All 20 became a plan, half of them in 841 ms or less. 15 first moves were executed and verified, and 5 were focus sprints, which were started. The blanks were filled by a script, so this says nothing about how good the texts are.
 - **Not proven yet**: real voices, a real iPhone.
 - PAPILLON writes messages and never sends them. It opens Gmail or WhatsApp with the text filled in, and you press send. The receipt says "saved", not "sent".
 
