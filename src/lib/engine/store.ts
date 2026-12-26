@@ -49,6 +49,8 @@ export interface SpendCaps {
 export interface ServerStore extends Store {
   /** `day` is a UTC date, YYYY-MM-DD. False when the amount would pass a cap, and then nothing is recorded. */
   reserveSpend(request: Spend & SpendCaps): Promise<boolean>;
+  /** What was recorded that day, for everyone and for this session. */
+  spent(day: string, sessionId: string): Promise<{ all: number; session: number }>;
   /** Gives back a part of what `reserveSpend` recorded for the same day, session and service. */
   releaseSpend(spend: Spend): Promise<void>;
 }

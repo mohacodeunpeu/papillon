@@ -28,6 +28,11 @@ const limit = (name: string, fallback: number) => {
 /** Previews share the database, so also the daily cap, with the public site. Half of it stays for visitors. */
 const dailyLimit = () => limit("SARVAM_DAILY_BUDGET_INR", 60) * (process.env.VERCEL_ENV === "preview" ? 0.5 : 1);
 
+const sessionLimit = () => limit("SARVAM_SESSION_BUDGET_INR", 10);
+
+/** What one spoken visit can reserve: the request, the plan, the question, a few answers and the receipt. */
+const VISIT_INR = 2.5;
+
 export type Service = "stt" | "chat" | "tts" | "decision" | "document";
 
 /**
@@ -40,7 +45,7 @@ export async function reserve(store: ServerStore, sessionId: string, service: Se
     ...spend,
     inr,
     dailyLimit: dailyLimit(),
-    sessionLimit: limit("SARVAM_SESSION_BUDGET_INR", 10),
+    sessionLimit: sessionLimit(),
   });
   if (!accepted) throw new SarvamFailure("budget");
   return async (cost: number) => {
@@ -50,6 +55,17 @@ export async function reserve(store: ServerStore, sessionId: string, service: Se
       console.warn("[budget] refund failed", error instanceof Error ? error.message : "unknown");
     });
   };
+}
+
+/**
+ * When real calls are possible again, or null while a whole visit still fits under both caps.
+ * The home page asks this first, so nobody tells their story to a server that has to refuse it.
+ */
+export async function restingUntil(store: ServerStore, sessionId: string, now = new Date()): Promise<string | null> {
+  const day = now.toISOString().slice(0, 10);
+  const spent = await store.spent(day, sessionId);
+  const left = Math.min(dailyLimit() - spent.all, sessionLimit() - spent.session);
+  return left >= VISIT_INR ? null : new Date(Date.parse(day) + 24 * 60 * 60 * 1000).toISOString();
 }
 
 /**

@@ -153,6 +153,16 @@ export class SqliteStore implements ServerStore {
     return Number(changes) === 1;
   }
 
+  async spent(day: string, sessionId: string): Promise<{ all: number; session: number }> {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(inr), 0) AS everyone, COALESCE(SUM(CASE WHEN session_id = ? THEN inr END), 0) AS session
+         FROM spend WHERE day = ?`,
+      )
+      .get(sessionId, day);
+    return { all: Number(row?.everyone), session: Number(row?.session) };
+  }
+
   async releaseSpend({ day, sessionId, service, inr }: Spend): Promise<void> {
     this.db
       .prepare("INSERT INTO spend (day, session_id, service, inr, at) VALUES (?, ?, ?, ?, ?)")

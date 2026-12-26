@@ -9,6 +9,8 @@ type Saved = OpenWork & { receipts: Receipt[]; tasks: SavedTask[] };
 
 export interface AppState extends Saved {
   live: boolean;
+  /** Set when today's Sarvam budget is used up: the moment it comes back. */
+  liveAgainAt: string | null;
   /** Set when the server could not be reached. The guided demo still works. */
   problem: string | null;
 }
@@ -82,7 +84,7 @@ interface Backend {
 }
 
 const server = {
-  state: async () => (await (await request("/api/state")).json()) as Saved & { live: boolean },
+  state: async () => (await (await request("/api/state")).json()) as Saved & Pick<AppState, "live" | "liveAgainAt">,
   erase: () => request("/api/state", { method: "DELETE" }),
   letGo: (id) => request(`/api/runs/${id}`, { method: "DELETE" }),
   followUp: (id, taskId, answer) => run(`/api/runs/${id}/follow-up`, post({ taskId, answer })),
@@ -141,6 +143,7 @@ export const api = {
       const there = await server.state();
       return {
         live: there.live,
+        liveAgainAt: there.liveAgainAt,
         problem: null,
         receipts: [...here.receipts, ...there.receipts].sort((a, b) => b.completedAt.localeCompare(a.completedAt)),
         tasks: [...there.tasks, ...here.tasks],
@@ -149,7 +152,7 @@ export const api = {
         soon: [...there.soon, ...here.soon].sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
       };
     } catch (error) {
-      return { ...here, live: false, problem: messageOf(error) };
+      return { ...here, live: false, liveAgainAt: null, problem: messageOf(error) };
     }
   },
   erase: async () => {
