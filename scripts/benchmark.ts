@@ -43,6 +43,8 @@ interface Result {
   planMs: number;
   tool: string;
   move: string;
+  /** The tasks behind the first move, for the console only. */
+  waiting: string;
   blanks: number;
   outcome: string;
   verified: boolean;
@@ -51,14 +53,16 @@ interface Result {
 }
 
 async function measure(request: string): Promise<Result> {
-  const result: Result = { request, planned: false, planMs: 0, tool: "-", move: "-", blanks: 0, outcome: "", verified: false, started: false };
+  const result: Result = { request, planned: false, planMs: 0, tool: "-", move: "-", waiting: "", blanks: 0, outcome: "", verified: false, started: false };
   const start = performance.now();
   try {
     const run = await visitor.plan({ intention: request, timeZone: ZONE }).finally(() => {
       result.planMs = Math.round(performance.now() - start);
     });
     const task = run.tasks.find((candidate) => candidate.id === run.currentTaskId)!;
-    Object.assign(result, { planned: true, tool: task.action.tool, move: task.title, blanks: findBlanks(task.action).length });
+    const others = run.tasks.filter(({ id }) => id !== task.id);
+    const waiting = others.map(({ title, action }) => ` | ${title} (${action.tool})`).join("");
+    Object.assign(result, { planned: true, tool: task.action.tool, move: task.title, waiting, blanks: findBlanks(task.action).length });
     // Stands in for the user, who fills in what only they know before approving.
     const action = findBlanks(task.action).reduce((filled, blank) => fillBlank(filled, blank, "test value"), task.action);
     const { run: done } = await visitor.json<{ run: Run }>(`/api/runs/${run.id}/approve`, post({ taskId: task.id, action }));
@@ -82,7 +86,8 @@ async function main() {
     Array.from({ length: CONCURRENCY }, async () => {
       for (let item = queue.shift(); item; item = queue.shift()) {
         results[item.index] = await measure(item.request);
-        console.log(`${item.index + 1}. ${results[item.index]!.outcome} ${results[item.index]!.planMs} ms`);
+        const { outcome, planMs, move, tool, waiting } = results[item.index]!;
+        console.log(`${item.index + 1}. ${outcome} ${planMs} ms: ${move} (${tool})${waiting}`);
       }
     }),
   );

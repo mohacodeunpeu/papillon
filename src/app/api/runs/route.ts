@@ -3,7 +3,7 @@ import type { Run } from "@/lib/domain";
 import { plannerPrompt } from "@/lib/planner";
 import { estimate, meter } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
-import { MAX_OUTPUT_TOKENS, planningInput, propose, type PlanProgress } from "@/lib/sarvam/plan";
+import { MAX_OUTPUT_TOKENS, PLAN_TRIES, planningInput, propose, type PlanProgress } from "@/lib/sarvam/plan";
 import { MAX_TEXT } from "@/lib/sarvam/read-document";
 import { EngineError, startRun } from "@/lib/engine/engine";
 import { describeFailure, getStore, readJson, respond, sessionFor } from "@/lib/server/http";
@@ -68,9 +68,9 @@ export async function POST(request: Request) {
 
     const client = createClient();
     const input = planningInput(body.intention, body.document?.text);
-    // Characters over-count English tokens. Two tries, because a bad plan is asked for once more.
+    // Characters over-count English tokens. What the tries do not use is given back.
     const inputTokens = plannerPrompt(new Date(), body.timeZone).length + input.length;
-    const spend = await meter(store, sessionId, "chat", 2, estimate.chat(inputTokens, MAX_OUTPUT_TOKENS));
+    const spend = await meter(store, sessionId, "chat", PLAN_TRIES, estimate.chat(inputTokens, MAX_OUTPUT_TOKENS));
     return streamPlan((onProgress) =>
       startRun({
         store,

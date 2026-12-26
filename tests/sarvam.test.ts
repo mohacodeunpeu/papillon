@@ -24,7 +24,15 @@ interface Call {
 
 function network(...replies: { status?: number; json?: unknown; stream?: BodyInit }[]) {
   const calls: Call[] = [];
+  /** Sarvam Prism, asked which tasks of a finished plan are real work. It finds them all useful unless told otherwise. */
+  const judged: { states: Record<string, unknown>[]; shares: Record<string, number> } = { states: [], shares: {} };
   const impl = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith("/v2/systemone")) {
+      const { state, questions } = JSON.parse(String(init?.body)) as Record<"state" | "questions", Record<string, unknown>>;
+      judged.states.push(state);
+      const answers = Object.fromEntries(Object.keys(questions).map((key) => [key, { type: "noul", noul: judged.shares[key] ?? 0.95 }]));
+      return Response.json({ model: "sarvam-prism", answers, usage: { input_tokens: 500, output_tokens: 0 } });
+    }
     calls.push({ url: String(input), headers: new Headers(init?.headers), body: init?.body });
     const reply = replies[Math.min(calls.length, replies.length) - 1]!;
     if (reply.stream !== undefined) {
@@ -32,7 +40,7 @@ function network(...replies: { status?: number; json?: unknown; stream?: BodyIni
     }
     return Response.json(reply.json, { status: reply.status ?? 200 });
   }) as typeof fetch;
-  return { calls, client: createClient(impl) };
+  return { calls, judged, client: createClient(impl) };
 }
 
 const chat = (content: string | null) => ({
@@ -115,10 +123,44 @@ describe("Sarvam 105B", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("gives up after two unusable answers", async () => {
+  it("gives up after three unusable answers", async () => {
     const { client, calls } = network({ json: chat('{"tasks":[]}') });
     await expect(propose(client, "help", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("asks again when a letter greets the person who signs it", async () => {
+    const letter = (greeting: string) => {
+      const [first] = demoProposal(NOW, ZONE).tasks;
+      const body = `${greeting}\n\nCould I pay in three parts?\n\nThank you,\nSam Rivers`;
+      return { summary: "A bill.", tasks: [{ ...first!, action: { ...first!.action, tool: "draft_reply" as const, subject: "Bill", body } }] };
+    };
+    const { client, calls } = network(
+      { json: chat(JSON.stringify(letter("Dear Sam Rivers,"))) },
+      { json: chat(JSON.stringify(letter("Dear Northlight Energy,"))) },
+    );
+    expect(await propose(client, "I'm Sam Rivers", NOW, ZONE)).toEqual(letter("Dear Northlight Energy,"));
+    expect(String(calls[1]!.body)).toContain("The letter from Sam Rivers also greets Sam Rivers");
+  });
+
+  it("leaves out a task that adds nothing to a text in the same plan", async () => {
+    const plan = demoProposal(NOW, ZONE);
+    const { client, judged } = network({ json: chat(JSON.stringify(plan)) });
+    judged.shares = { task_0: 0.05, task_1: 0.6 };
+    const { tasks } = await propose(client, "help", NOW, ZONE);
+    const others = plan.tasks.filter(({ action }) => action.tool !== "draft_reply");
+    expect(tasks).toEqual(plan.tasks.filter((task) => task !== others[0]));
+    expect(judged.states[0]).toMatchObject({ user_said: "help", other_tasks: { task_0: { title: others[0]!.title } } });
+  });
+
+  it("does not ask when the plan has one task, or no text", async () => {
+    const plan = demoProposal(NOW, ZONE);
+    const events = plan.tasks.filter(({ action }) => action.tool === "create_event" || action.tool === "focus_sprint");
+    for (const tasks of [[plan.tasks[0]!], events]) {
+      const { client, judged } = network({ json: chat(JSON.stringify({ ...plan, tasks })) });
+      expect((await propose(client, "help", NOW, ZONE)).tasks).toEqual(tasks);
+      expect(judged.states).toEqual([]);
+    }
   });
 
   it("logs which field was refused, and never what the user or the model wrote", async () => {
@@ -126,7 +168,7 @@ describe("Sarvam 105B", () => {
     const plan = demoProposal(NOW, ZONE);
     const { client } = network({ json: chat(JSON.stringify({ ...plan, summary: "private ".repeat(60) })) });
     await expect(propose(client, "my secret", NOW, ZONE)).rejects.toMatchObject({ code: "bad_response" });
-    expect(log).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(3);
     const logged = log.mock.calls.flat().join("\n");
     expect(logged).toContain("summary: Too big");
     expect(logged).not.toMatch(/private|secret/);
@@ -157,7 +199,8 @@ describe("Sarvam 105B, read while it writes", () => {
     const costs: (number | null)[] = [];
     await propose(client, "help", NOW, ZONE, () => undefined, (inr) => costs.push(inr));
     expect(json(calls[0])).toMatchObject({ stream_options: { include_usage: true } });
-    expect(costs).toEqual([estimate.chat(3000, 600)]);
+    // Then the question to Sarvam Prism.
+    expect(costs).toEqual([estimate.chat(3000, 600), estimate.decision(500)]);
   });
 
   it("stops reading when the model writes nothing but blanks", async () => {
@@ -171,7 +214,7 @@ describe("Sarvam 105B, read while it writes", () => {
         if (read > 500) controller.close();
       },
     });
-    const { client, calls } = network({ stream: endless }, { json: chat(JSON.stringify(proposal)) });
+    const { client, calls } = network({ stream: endless }, { stream: sse(JSON.stringify(proposal)) });
     expect(await propose(client, "help", NOW, ZONE, () => undefined)).toEqual(proposal);
     expect(calls).toHaveLength(2);
     expect(read).toBeLessThan(20);
@@ -361,7 +404,7 @@ describe("budget", () => {
     });
 
     it("counts the worst case when a request failed or did not say", async () => {
-      expect((await costOf({ json: chat(JSON.stringify(proposal)) })).cost).toBe(2);
+      expect((await costOf({ json: chat(JSON.stringify(proposal)) })).cost).toBeCloseTo(2);
       expect((await costOf({ status: 401, json: {} })).cost).toBe(2);
     });
   });
