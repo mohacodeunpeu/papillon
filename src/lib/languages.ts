@@ -98,7 +98,7 @@ export const LANGUAGES: Record<LanguageCode, Language> = {
     html: "hi",
     when: hindiWhen,
     writing:
-      "Write every text field in simple, spoken Hindi in Devanagari script, including title, reason, summary, notes, subject and body. Keep amounts, dates and reference numbers exactly as given, and leave the names of people and companies in the letters they came in: "Northlight Energy" stays "Northlight Energy", it is never translated. A letter or an email is in Hindi too, from the subject to the signature, even when a document from the user is in another language. Use another language only if the user asks for it.",
+      "Write every text field in simple, spoken Hindi in Devanagari script, including title, reason, summary, notes, subject and body. Keep amounts, dates and reference numbers exactly as given, and leave the names of people and companies in the letters they came in. A name is never translated, even when it is made of ordinary words. A letter or an email is in Hindi too, from the subject to the signature, even when a document from the user is in another language. Use another language only if the user asks for it.",
     speaker: "roopa_hi_companion",
     say: {
       firstMove: (title, reason) => `आपका पहला कदम: ${title}। ${reason}`,
