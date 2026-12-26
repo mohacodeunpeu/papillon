@@ -27,6 +27,9 @@ const limit = (name: string, fallback: number) => {
   return process.env[name] && Number.isFinite(value) && value >= 0 ? value : fallback;
 };
 
+/** Previews share the database, so also the daily cap, with the public site. Half of it stays for visitors. */
+const dailyLimit = () => limit("SARVAM_DAILY_BUDGET_INR", 60) * (process.env.VERCEL_ENV === "preview" ? 0.5 : 1);
+
 export type Service = "stt" | "chat" | "tts" | "decision" | "document" | "translation";
 
 /**
@@ -38,7 +41,7 @@ export async function reserve(store: ServerStore, sessionId: string, service: Se
   const accepted = await store.reserveSpend({
     ...spend,
     inr,
-    dailyLimit: limit("SARVAM_DAILY_BUDGET_INR", 60),
+    dailyLimit: dailyLimit(),
     sessionLimit: limit("SARVAM_SESSION_BUDGET_INR", 10),
   });
   if (!accepted) throw new SarvamFailure("budget");

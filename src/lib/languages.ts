@@ -72,7 +72,7 @@ function spokenWhen(
 const clock = (hour: number, minute: number) => (minute ? `${hour}:${String(minute).padStart(2, "0")}` : String(hour));
 
 const writeIn = (language: string, script: string) =>
-  `Write every text field in simple, spoken ${language} in ${script} script, including title, reason, summary, notes, subject and body. Keep names, amounts, dates and reference numbers exactly as given. A letter or an email is in ${language} too, from the subject to the signature, even when a document from the user is in another language. Use another language only if the user asks for it.`;
+  `Write every text field in simple, spoken ${language} in ${script} script, including title, reason, summary, notes, subject and body. Keep amounts, dates and reference numbers exactly as given, and leave the names of people and companies in the letters they came in. A name is never translated, even when it is made of ordinary words. A letter or an email is in ${language} too, from the subject to the signature, even when a document from the user is in another language. Use another language only if the user asks for it.`;
 
 export const LANGUAGES: Record<LanguageCode, Language> = {
   "en-IN": {

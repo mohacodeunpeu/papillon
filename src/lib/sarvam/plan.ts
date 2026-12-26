@@ -1,7 +1,7 @@
 import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
-import { checkFacts, checkPlanFacts, greetsItsSender } from "../facts";
+import { checkFacts, checkPlanFacts, copiedQuestion, greetsItsSender } from "../facts";
 import { isWrittenIn, languageOf, type LanguageCode } from "../languages";
 import {
   applyChanges,
@@ -262,6 +262,8 @@ export async function propose(
     { role: "user", content: input },
   ];
   const format = { name: "papillon_plan", jsonSchema: proposalJsonSchema, schema: proposalSchema };
+  // What the user said themselves may well come back as a question in their letter.
+  const [, document = ""] = input.split("<document>");
   const review = (proposal: Proposal) => {
     const { plan, strangers } = checkPlanFacts(proposal, input, now);
     const { tasks, downgraded } = buildPlan(proposal, now, timeZone);
@@ -275,11 +277,14 @@ export async function propose(
     }
     const unknown = strangers.length > 0 ? [`These are not in what the user gave you: ${strangers.join(", ")}.`] : [];
     const greetings = confused.map((name) => `The letter from ${name} also greets ${name}. Greet the person or company it goes to.`);
+    const copied = proposal.tasks
+      .flatMap(({ action }) => copiedQuestion(action, document) ?? [])
+      .map((question) => `The letter repeats what the document asks the user: "${question}". Give the user's own answer instead.`);
     // Bulbul reads these lines aloud, and nobody can follow a spoken address.
     const unspeakable = tasks.some(({ title, reason }) => `${title} ${reason}`.includes("@"))
       ? ["A title or a reason holds an email address. Use the name instead."]
       : [];
-    return { plan, problems: [...wrongLanguage, ...forgottenWorries(proposal), ...unknown, ...greetings, ...unspeakable, ...downgraded] };
+    return { plan, problems: [...wrongLanguage, ...forgottenWorries(proposal), ...unknown, ...greetings, ...copied, ...unspeakable, ...downgraded] };
   };
   try {
     let best: ReturnType<typeof review> | undefined;
