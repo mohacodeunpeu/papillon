@@ -89,6 +89,7 @@ const changeFor = (action: Action) =>
 async function walk() {
   await step("Site is live", "none", async () => {
     const state = (await (await call("/api/state")).json()) as AppState;
+    expect(!state.liveAgainAt, `today's budget is used up until ${state.liveAgainAt}`);
     expect(state.live, "the server has no Sarvam key");
     return { value: null, detail: "database and key are set up" };
   });
