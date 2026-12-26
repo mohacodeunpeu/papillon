@@ -31,7 +31,7 @@ These screens come from the guided demo: a scripted plan, real actions.
 
 - **Reserve the time**: a calendar block with an agenda, as an `.ics` file
 - **Write the reply**: the full text, for you to send
-- **Write the document**: a preparation sheet, an outline, a letter
+- **Write the document**: a preparation sheet, an outline, a checklist
 - **Stay with you**: a focus sprint for work only you can do. The server times it, and you say what you got done
 - **Save a task**: when nothing else moves it forward
 
@@ -52,6 +52,13 @@ Finished work opens in your own apps with everything filled in: Google Calendar,
 | Sarvam 105B | Breaks it into tasks, prepares each action and applies spoken changes |
 | Sarvam Prism | Decides whether your spoken answer was a clear yes, with a probability |
 | Bulbul v4 Flash | Reads the move and the receipt aloud |
+| Mayura | Translates a spoken answer given in Hindi, so that a yes is checked in both languages. Also turns a subject line that came back in English into Hindi |
+
+## Languages
+
+English and Hindi. The choice covers what PAPILLON hears, writes and says. Buttons and labels stay in English.
+
+Hindi has been tested against a stubbed Sarvam network only, not yet with real voices.
 
 ## Run it
 
@@ -78,7 +85,7 @@ Set up for Vercel.
 2. In the project's Storage tab, add Supabase or Neon. PAPILLON reads the `DATABASE_URL` or `POSTGRES_URL` that they set, and creates its own tables.
 3. Redeploy, because a running deployment does not see new variables.
 
-Functions run in Mumbai (`vercel.json`), so choose a database region close to it. Spending stops at `SARVAM_DAILY_BUDGET_INR`, 60 rupees a day by default.
+Functions run in Mumbai (`vercel.json`), so choose a database region close to it. Spending stops at `SARVAM_DAILY_BUDGET_INR`, 60 rupees a day by default. A Vercel preview stops at half of that, so tests cannot use up the budget of the public site.
 
 ## Check it
 

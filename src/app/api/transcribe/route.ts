@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readLanguage } from "@/lib/languages";
 import { estimate, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { MAX_AUDIO_SECONDS, transcribe } from "@/lib/sarvam/transcribe";
@@ -29,9 +30,10 @@ export async function POST(request: Request) {
     const extension = EXTENSIONS[type];
     if (!extension) throw new EngineError("That audio format is not supported.", 415);
 
+    const language = readLanguage(form?.get("language"));
     const client = createClient();
     await reserve(getStore(), sessionId, "stt", estimate.stt(MAX_AUDIO_SECONDS));
-    const transcript = await transcribe(client, new File([audio], `speech.${extension}`, { type }));
+    const transcript = await transcribe(client, new File([audio], `speech.${extension}`, { type }), language);
     return NextResponse.json({ transcript });
   });
 }

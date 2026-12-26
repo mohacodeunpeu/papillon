@@ -89,11 +89,25 @@ describe.each([
   it("holds both spending caps under parallel requests", async () => {
     const store = open();
     const spend = (sessionId: string) =>
-      store.reserveSpend({ sessionId, service: "tts", inr: 1, dailyLimit: 5, sessionLimit: 3 });
+      store.reserveSpend({ day: "2026-12-25", sessionId, service: "tts", inr: 1, dailyLimit: 5, sessionLimit: 3 });
     const a = await Promise.all(Array.from({ length: 6 }, () => spend("a")));
     expect(a.filter(Boolean)).toHaveLength(3);
     const b = await Promise.all(Array.from({ length: 6 }, () => spend("b")));
     expect(b.filter(Boolean)).toHaveLength(2);
+  });
+
+  it("gives back what a call did not use, to the visitor and to the day", async () => {
+    const store = open();
+    const spend = (sessionId: string, inr: number, day = "2026-12-25") =>
+      store.reserveSpend({ day, sessionId, service: "chat", inr, dailyLimit: 5, sessionLimit: 3 });
+    expect(await spend("a", 3)).toBe(true);
+    expect(await spend("a", 1)).toBe(false);
+    await store.releaseSpend({ day: "2026-12-25", sessionId: "a", service: "chat", inr: 2 });
+    expect(await spend("a", 2)).toBe(true);
+    expect(await spend("a", 1)).toBe(false);
+    expect(await spend("b", 2)).toBe(true);
+    expect(await spend("c", 1)).toBe(false);
+    expect(await spend("c", 3, "2026-12-26")).toBe(true);
   });
 });
 

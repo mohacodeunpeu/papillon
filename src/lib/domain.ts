@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LanguageCode } from "./languages";
 
 /** The states a run moves through. Transitions are enforced in state-machine.ts. */
 export const RUN_STATES = [
@@ -92,7 +93,10 @@ export interface RunEvent {
 }
 
 /** How the user said yes. A spoken yes keeps the words and Sarvam Prism's probability. */
-export type Approval = { method: "button" } | { method: "voice"; words: string; probability: number };
+export type Approval =
+  | { method: "button" }
+  /** `english` is the translation that was checked too, when the user spoke another language. */
+  | { method: "voice"; words: string; probability: number; english?: string };
 
 /** A sprint is the one action the user carries out. The server keeps both ends of the clock. */
 export interface Focus {
@@ -120,6 +124,7 @@ export interface OpenWork {
     runId: string;
     taskId: string;
     mode: RunMode;
+    language?: LanguageCode;
     title: string;
     startsAt: string;
     endsAt: string;
@@ -152,6 +157,8 @@ export interface Run {
   mode: RunMode;
   state: RunState;
   timeZone: string;
+  /** What the user speaks. Missing on runs saved before there was a choice. */
+  language?: LanguageCode;
   intention: string;
   /** Name of the photo or PDF the plan was made from. The file itself is not kept. */
   source?: string | null;

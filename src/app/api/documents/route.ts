@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readLanguage } from "@/lib/languages";
 import { estimate, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { MAX_PAGES, readDocument } from "@/lib/sarvam/read-document";
@@ -41,7 +42,8 @@ export async function POST(request: Request) {
 
     const client = createClient();
     await reserve(getStore(), sessionId, "document", estimate.document(pages));
-    const text = await readDocument(client, new File([bytes], `document.${kind.extension}`, { type: kind.type }));
+    const document = new File([bytes], `document.${kind.extension}`, { type: kind.type });
+    const text = await readDocument(client, document, readLanguage(form?.get("language")));
     return NextResponse.json({ text });
   });
 }

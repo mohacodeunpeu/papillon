@@ -3,6 +3,7 @@ import { DEMO_INTENTION, demoProposal } from "./demo";
 import type { Action, FollowUp, OpenWork, Receipt, Run, SavedTask } from "./domain";
 import { DeviceStore } from "./engine/device-store";
 import * as engine from "./engine/engine";
+import type { LanguageCode } from "./languages";
 import type { PlanProgress } from "./sarvam/plan";
 
 type Saved = OpenWork & { receipts: Receipt[]; tasks: SavedTask[] };
@@ -156,14 +157,16 @@ export const api = {
     await server.erase();
     await device.erase();
   },
-  transcribe: async (audio: Blob) => {
+  transcribe: async (audio: Blob, language: LanguageCode) => {
     const form = new FormData();
+    form.append("language", language);
     form.append("audio", audio, "speech");
     const response = await request("/api/transcribe", { method: "POST", body: form });
     return ((await response.json()) as { transcript: string }).transcript;
   },
-  readFile: async (file: Blob) => {
+  readFile: async (file: Blob, language: LanguageCode) => {
     const form = new FormData();
+    form.append("language", language);
     form.append("file", file, "document");
     const response = await request("/api/documents", { method: "POST", body: form });
     return ((await response.json()) as { text: string }).text;
@@ -171,8 +174,9 @@ export const api = {
   start: (
     intention: string,
     document: { name: string; text: string } | undefined,
+    language: LanguageCode,
     onProgress: (progress: PlanProgress) => void,
-  ) => plan({ intention, document, timeZone: timeZone() }, onProgress),
+  ) => plan({ intention, document, language, timeZone: timeZone() }, onProgress),
   startDemo: (onProgress: (progress: PlanProgress) => void) =>
     engine.startRun({
       store,

@@ -42,7 +42,8 @@ export function ReceiptCard({ receipt }: { receipt: Receipt }) {
             <dt className="text-sm text-[#4a567a]">You approved by voice</dt>
             <dd>
               “{receipt.approval.words}”
-              <span className="ml-2 text-sm text-[#4a567a]">
+              {receipt.approval.english && <span className="block">In English: “{receipt.approval.english}”</span>}
+              <span className="block text-sm text-[#4a567a]">
                 Sarvam Prism: {Math.floor(receipt.approval.probability * 100)}% sure it was a yes
               </span>
             </dd>

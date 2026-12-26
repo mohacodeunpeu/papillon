@@ -6,10 +6,11 @@ import {
   ACTION_JSON_SCHEMAS,
   buildPlan,
   exampleAnswer,
+  forgottenWorries,
   parseAction,
+  type Proposal,
   proposalSchema,
   rawActionSchema,
-  type Proposal,
 } from "@/lib/planner";
 import { priorityScore } from "@/lib/priority";
 import { canTransition } from "@/lib/state-machine";
@@ -111,13 +112,61 @@ describe("planning", () => {
     expect(plan.tasks.map((task) => task.action.tool)).toEqual(["create_event", "create_task"]);
   });
 
-  it("leaves out a task that only sends another one, unless nothing else is left", () => {
-    const [event, reply] = demoProposal(NOW, PARIS).tasks;
-    const sending = { ...event!, kind: "sends_or_checks_another_task" as const };
-    const tools = (tasks: (typeof sending | typeof reply)[]) =>
-      buildPlan({ summary: "x", tasks: tasks.map((task) => task!) }, NOW, PARIS).tasks.map(({ action }) => action.tool);
-    expect(tools([sending, reply])).toEqual(["draft_reply"]);
-    expect(tools([sending])).toEqual(["create_event"]);
+  describe("one task per worry", () => {
+    const [event, reply] = demoProposal(NOW, PARIS).tasks as [Proposal["tasks"][number], Proposal["tasks"][number]];
+    const todo = { ...event, action: { ...event.action, tool: "create_task" as const } };
+    const kept = (worries: string[] | undefined, ...tasks: Proposal["tasks"]) =>
+      buildPlan({ summary: "x", worries, tasks }, NOW, PARIS)
+        .tasks.map(({ action }) => action.tool)
+        .sort();
+    const about = (worry: number | undefined, task: typeof event) => ({ ...task, worry });
+
+    it("keeps the letter, wherever the model put it", () => {
+      expect(kept(["The bill"], about(1, event), about(1, reply), about(1, todo))).toEqual(["draft_reply"]);
+    });
+
+    it("keeps the first of two equal tasks, and a to-do only when there is nothing better", () => {
+      const second = { ...event, title: "Second" };
+      const plan = buildPlan({ summary: "x", worries: ["Exam"], tasks: [about(1, todo), about(1, event), about(1, second)] }, NOW, PARIS);
+      expect(plan.tasks.map(({ title }) => title)).toEqual([event.title]);
+      expect(plan.tasks[0]!.action.tool).toBe("create_event");
+    });
+
+    it("keeps one task for each worry", () => {
+      expect(kept(["Bill", "Exam"], about(2, event), about(1, reply), about(2, todo))).toEqual(["create_event", "draft_reply"]);
+    });
+
+    it.each([
+      ["a worry has no task", ["Bill", "Exam"], [1, 1]],
+      ["there is no list", undefined, [1, 1]],
+    ] as [string, string[] | undefined, (number | undefined)[]][])("drops nothing when %s", (_, worries, [first, second]) => {
+      expect(kept(worries, about(first, event), about(second, reply))).toHaveLength(2);
+    });
+
+    it("leaves out a task beyond the list", () => {
+      expect(kept(["The bill"], about(1, reply), about(2, event), about(undefined, todo))).toEqual(["draft_reply"]);
+    });
+
+    it("sees one worry that was listed twice by the title of its tasks", () => {
+      const same = { ...todo, title: event.title.toUpperCase() };
+      expect(kept(["Thesis", "The introduction"], about(1, same), about(2, event))).toEqual(["create_event"]);
+    });
+
+    it("names a worry that was forgotten", () => {
+      const tasks = [about(1, reply), about(2, event)];
+      expect(forgottenWorries({ summary: "x", worries: ["Emails", "Interview", "The project"], tasks })).toEqual([
+        expect.stringContaining("No task has the number of: The project."),
+      ]);
+      expect(forgottenWorries({ summary: "x", worries: ["Emails"], tasks })).toEqual([]);
+      expect(forgottenWorries({ summary: "x", tasks })).toEqual([]);
+    });
+
+    it("still leaves out a task that sends the letter of another one", () => {
+      const letter = { ...reply, action: { ...reply.action, to: "help@northlight.example" } };
+      const sends = { ...event, action: { ...event.action, notes: "- पत्र उघडा\n- Help@northlight.example ला पाठवा" } };
+      expect(kept(["The bill", "Sending it"], about(2, sends), about(1, letter))).toEqual(["draft_reply"]);
+      expect(kept(["The bill", "The interview"], about(2, event), about(1, letter))).toHaveLength(2);
+    });
   });
 
   it("shows the model an example that passes every check", () => {

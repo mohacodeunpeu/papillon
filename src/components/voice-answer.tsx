@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { api, messageOf } from "@/lib/client";
 import type { Action, Run } from "@/lib/domain";
+import { languageOf, type LanguageCode } from "@/lib/languages";
 import { MicButton } from "./mic-button";
 import { useRecorder } from "./use-recorder";
 
 interface Props {
   runId: string;
   taskId: string;
+  language: LanguageCode;
   action: Action;
   disabled: boolean;
   /** Opens the microphone by itself once PAPILLON has finished asking. */
@@ -23,6 +25,7 @@ interface Props {
 export function VoiceAnswer({
   runId,
   taskId,
+  language,
   action,
   disabled,
   autoListen,
@@ -40,7 +43,7 @@ export function VoiceAnswer({
       setThinking(true);
       onBusy(true);
       try {
-        const words = await api.transcribe(audio);
+        const words = await api.transcribe(audio, language);
         setHeard(words);
         const result = await api.reply(runId, taskId, action, words);
         if (result.kind === "approved" || result.kind === "skipped") {
@@ -58,7 +61,7 @@ export function VoiceAnswer({
         onBusy(false);
       }
     },
-    [action, onBusy, onChange, onRun, runId, taskId],
+    [action, language, onBusy, onChange, onRun, runId, taskId],
   );
 
   const recorder = useRecorder(onAudio, setNote, { stopOnSilence: true });
@@ -92,11 +95,11 @@ export function VoiceAnswer({
           <p className="text-pollen">Listening</p>
         ) : (
           <>
-            {heard && <p className="line-clamp-2 text-ink">“{heard}”</p>}
+            {heard && <p lang={languageOf(language).html} className="line-clamp-2 text-ink">“{heard}”</p>}
             <p>
               {thinking
                 ? "Checking your answer"
-                : note || (!heard && "Say “yes, do it”, “not this one” or “make it 6 pm”")}
+                : note || (!heard && languageOf(language).answers)}
             </p>
           </>
         )}

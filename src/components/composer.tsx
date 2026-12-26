@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, messageOf } from "@/lib/client";
+import { LANGUAGE_CODES, LANGUAGES, type LanguageCode } from "@/lib/languages";
 import { MicButton } from "./mic-button";
 import { MAX_SECONDS, type useRecorder } from "./use-recorder";
 
@@ -14,11 +15,6 @@ const ACCEPT = "image/jpeg,image/png,application/pdf";
 const MAX_SIDE = 2000;
 /** An invented bill, for anyone who wants to try the photo reading without using their own papers. */
 const SAMPLE_BILL = "/sample-bill.jpg";
-const EXAMPLES = [
-  ["Interview and emails", "I'm overwhelmed. I have an interview next week, three important emails to answer, and a project to finish."],
-  ["Rent problem", "The heating has been broken for a week and I keep putting off writing to my landlord. I'm Sam, flat 12."],
-  ["Exam I can't start", "I have a statistics exam on Monday and I haven't opened the book. I don't even know where to begin."],
-] as const;
 
 /** Phone photos are far larger than text needs. This also turns every picture into a plain JPEG. */
 async function shrink(file: File): Promise<Blob> {
@@ -36,6 +32,8 @@ async function shrink(file: File): Promise<Blob> {
 }
 
 interface Props {
+  language: LanguageCode;
+  onLanguage: (language: LanguageCode) => void;
   text: string;
   onText: (text: string) => void;
   attachment: Attachment | null;
@@ -50,6 +48,8 @@ interface Props {
 
 /** Say it, type it, or show it. */
 export function Composer({
+  language,
+  onLanguage,
   text,
   onText,
   attachment,
@@ -74,14 +74,14 @@ export function Composer({
         const small = await shrink(file).catch(() => null);
         if (!small) return onError("That file could not be opened. Use a photo, a screenshot or a PDF.");
         if (small.size > 4_000_000) return onError("That file is too large. Take a photo of the page that matters.");
-        onAttachment({ name: file.name.slice(0, 120), text: await api.readFile(small) });
+        onAttachment({ name: file.name.slice(0, 120), text: await api.readFile(small, language) });
       } catch (error) {
         onError(messageOf(error));
       } finally {
         setReading("");
       }
     },
-    [onAttachment, onError],
+    [language, onAttachment, onError],
   );
 
   useEffect(() => {
@@ -214,6 +214,26 @@ export function Composer({
         </div>
       </div>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <label className="chip relative inline-flex items-center gap-2 text-ink">
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3c5 5.5 5 12.5 0 18M12 3c-5 5.5-5 12.5 0 18" />
+          </svg>
+          {LANGUAGES[language].label}
+          <select
+            aria-label="I speak"
+            className="absolute inset-0 cursor-pointer appearance-none opacity-0"
+            value={language}
+            disabled={busy || Boolean(reading)}
+            onChange={(event) => onLanguage(event.target.value as LanguageCode)}
+          >
+            {LANGUAGE_CODES.map((code) => (
+              <option key={code} value={code} className="bg-dusk text-ink">
+                {LANGUAGES[code].label === LANGUAGES[code].name ? LANGUAGES[code].name : `${LANGUAGES[code].label} (${LANGUAGES[code].name})`}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           className="chip"
@@ -227,8 +247,8 @@ export function Composer({
         >
           A sample bill
         </button>
-        {EXAMPLES.map(([label, words]) => (
-          <button key={label} type="button" className="chip" disabled={busy} onClick={() => onText(words)}>
+        {LANGUAGES[language].examples.map(([label, words]) => (
+          <button key={label} type="button" lang={LANGUAGES[language].html} className="chip" disabled={busy} onClick={() => onText(words)}>
             {label}
           </button>
         ))}

@@ -9,7 +9,7 @@ async function sentKey(): Promise<string | null> {
     key = new Headers(init?.headers).get("api-subscription-key");
     return Response.json({ request_id: "r", transcript: "yes" });
   }) as typeof fetch);
-  await transcribe(client, new File(["x"], "speech.webm"));
+  await transcribe(client, new File(["x"], "speech.webm"), "en-IN");
   return key;
 }
 

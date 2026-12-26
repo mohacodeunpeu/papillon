@@ -1,5 +1,6 @@
 import type { SarvamAIClient } from "sarvamai";
 import { z } from "zod";
+import { DEFAULT_LANGUAGE, type LanguageCode } from "../languages";
 import { SarvamFailure, toFailure } from "./errors";
 
 /** A bill or a letter. Longer files cost more and would not fit in one plan. */
@@ -47,6 +48,7 @@ export function plainText(block: string): string {
 export async function readDocument(
   client: SarvamAIClient,
   file: File,
+  language: LanguageCode,
   { deadlineMs = 50_000, pollMs = 1500 }: { deadlineMs?: number; pollMs?: number } = {},
 ): Promise<string> {
   const options = { timeoutInSeconds: 20, maxRetries: 1 };
@@ -54,7 +56,14 @@ export async function readDocument(
   try {
     const job = jobSchema.safeParse(
       await client.docAi.parse(
-        { file: [file], language: "en-IN", output_format: "md", content_type: "mixed", auto_orient: true },
+        {
+          file: [file],
+          // Without a language, Sarvam reads any Indian script. A Hindi speaker's bill can be in Hindi, English or both.
+          ...(language === DEFAULT_LANGUAGE && { language }),
+          output_format: "md",
+          content_type: "mixed",
+          auto_orient: true,
+        },
         options,
       ),
     );
