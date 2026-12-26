@@ -136,6 +136,20 @@ describe("Sarvam 105B", () => {
     expect(String(calls[1]!.body)).toContain("The letter from Sam Rivers also greets Sam Rivers");
   });
 
+  it("asks again when a letter repeats the question of the bill, but not one the user asked", async () => {
+    const reply = demoProposal(NOW, ZONE).tasks.find(({ action }) => action.tool === "draft_reply")!;
+    const letter = (body: string) => ({ summary: "A bill", tasks: [{ ...reply, action: { ...reply.action, body } }] });
+    const [asks, says] = [letter("Can you not pay everything at once?"), letter("I cannot pay everything at once.")];
+    const replies = [{ json: chat(JSON.stringify(asks)) }, { json: chat(JSON.stringify(says)) }];
+
+    const copied = network(...replies);
+    expect(await propose(copied.client, planningInput("Help me", "Can you not pay everything at once?"), NOW, ZONE)).toEqual(says);
+    expect(String(copied.calls[1]!.body)).toContain("Give the user's own answer instead");
+
+    const own = network(...replies);
+    expect(await propose(own.client, planningInput("Can you not pay everything at once?", "A bill"), NOW, ZONE)).toEqual(asks);
+  });
+
   it("asks again when a line that is read aloud holds an email address", async () => {
     const reply = demoProposal(NOW, ZONE).tasks.find(({ action }) => action.tool === "draft_reply")!;
     const about = (reason: string) => ({ summary: "A bill", tasks: [{ ...reply, reason }] });
@@ -364,6 +378,17 @@ describe("budget", () => {
     await expect(reserve(store, "a", "tts", 1)).rejects.toMatchObject({ code: "budget" });
     await reserve(store, "b", "tts", 1.5);
     await expect(reserve(store, "c", "tts", 0.5)).rejects.toMatchObject({ code: "budget" });
+  });
+
+  it("keeps half of the daily cap for the public site", async () => {
+    vi.stubEnv("SARVAM_DAILY_BUDGET_INR", "4");
+    const store = new SqliteStore(":memory:");
+    vi.stubEnv("VERCEL_ENV", "preview");
+    await reserve(store, "test", "tts", 2);
+    await expect(reserve(store, "test", "tts", 0.1)).rejects.toMatchObject({ code: "budget" });
+    vi.stubEnv("VERCEL_ENV", "production");
+    await reserve(store, "visitor", "tts", 2);
+    await expect(reserve(store, "visitor", "tts", 0.1)).rejects.toMatchObject({ code: "budget" });
   });
 
   describe("real cost of a plan", () => {

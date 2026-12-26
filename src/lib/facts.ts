@@ -119,3 +119,15 @@ export function greetsItsSender({ tool, body }: RawAction): string | null {
   const isGreeting = /[,:!]$/.test(greeting) && greeting.length <= signature.length + 20;
   return isGreeting && greeting.includes(signature) ? signature : null;
 }
+
+/**
+ * A question in a letter that the document asks the user. A bill said "Can you not pay everything at once?",
+ * and the letter asked the company the same thing.
+ */
+export function copiedQuestion({ tool, body }: RawAction, source: string): string | null {
+  if (tool !== "draft_reply") return null;
+  const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  const questions = body.match(/[^.?!\n]+\?/g) ?? [];
+  // A short one, such as "Is that OK?", can be in both by chance.
+  return questions.map((question) => question.trim()).find((question) => question.length >= 20 && plain(source).includes(plain(question))) ?? null;
+}

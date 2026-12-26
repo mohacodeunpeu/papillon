@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import { findBlanks, type Action } from "@/lib/domain";
-import { checkFacts, checkPlanFacts } from "@/lib/facts";
+import { checkFacts, checkPlanFacts, copiedQuestion } from "@/lib/facts";
 import { rawActionSchema } from "@/lib/planner";
 
 const NOW = new Date("2026-12-26T09:00:00Z");
@@ -9,6 +9,19 @@ const BILL =
   "Help me.\n<document>Northlight Energy, help@northlight.example. Account 5520-118. Reference NL-84213. Total due 84.20. Reply by 4 January 2027. 1,250 kWh</document>";
 const letter = (body: string, to = "") => rawActionSchema.parse({ tool: "draft_reply", to, subject: "Bill", body });
 const strangers = (body: string) => checkFacts(letter(body), BILL, NOW).strangers;
+
+describe("a question copied from the document", () => {
+  const bill = "Northlight Energy\nCan you not pay everything\nat once? Write to us. Any questions?";
+
+  it.each([
+    ["Hello,\n\nCan you not pay everything at once? I would like three parts.", "Can you not pay everything at once?"],
+    ["I cannot pay everything at once. Could I pay it in three parts?", null],
+    ["Any questions?", null],
+  ])("%s", (body, expected) => {
+    expect(copiedQuestion(letter(body), bill)).toBe(expected);
+    expect(copiedQuestion({ ...letter(body), tool: "write_document" }, bill)).toBeNull();
+  });
+});
 
 describe("numbers the user never gave", () => {
   it("catches the miscopied account and reference seen in real runs", () => {
