@@ -77,5 +77,23 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 **Not done**
 
 - No test with a real voice or on a real iPhone
-- Benchmark on the public site
 - Indian languages stay on their own branches until each one passes with the real API
+
+## Day 3: 26 December 2026
+
+**Measured**
+
+- The benchmark ran on the public site at 01:06: 20 requests of 20 became a plan, 15 first moves were verified and 5 sprints were started. Median 841 ms, 95th percentile 2.7 s: `BENCHMARKS.md`. It measured the code of 25 December, before the changes below
+- The token count that the daily budget relies on arrives with real streamed answers. A plan used about 1,600 to 1,800 tokens in and 160 to 680 out
+
+**Found and fixed**
+
+- Two titles promised more than PAPILLON does: "Send the invoice to the customer" and "Book the moving company" only wrote a text. The rules now say that a title never promises to send, book, pay or cancel
+- Plans for a single bill came with filler, such as a sheet that copies the bill. The rules now ask for one task unless a second one does other real work
+- In a test of the Tamil version, which is not public yet, "make it 6 pm" was taken as unclear. A change needed the same 90% as a yes, although it executes nothing. It now needs 60%, and a yes still needs 90%
+- "Make the subject shorter" still came back unchanged in Hindi and Bengali. The model now says first what was asked, and is shown the value it repeated
+
+**Not done**
+
+- No test with a real voice or on a real iPhone
+- These new rules are not measured yet

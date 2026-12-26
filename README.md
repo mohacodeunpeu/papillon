@@ -31,7 +31,7 @@ These screens come from the guided demo: a scripted plan, real actions.
 
 - **Reserve the time**: a calendar block with an agenda, as an `.ics` file
 - **Write the reply**: the full text, for you to send
-- **Write the document**: a preparation sheet, an outline, a letter
+- **Write the document**: a preparation sheet, an outline, a checklist
 - **Stay with you**: a focus sprint for work only you can do. The server times it, and you say what you got done
 - **Save a task**: when nothing else moves it forward
 

@@ -100,9 +100,13 @@ export const ACTION_JSON_SCHEMAS: Record<ToolName, Record<string, unknown>> = {
 const editable = (name: ToolName) =>
   Object.keys(ACTION_JSON_SCHEMAS[name].properties as object).filter((field) => field !== "tool");
 
-/** A spoken change names the fields it touches. The rest of the action never goes through the model. */
+/**
+ * A spoken change names the fields it touches. The rest of the action never goes through the model.
+ * It says first what was asked: without that, real runs in Hindi and Bengali copied the old value.
+ */
 export const changesJsonSchema = (name: ToolName) =>
   object({
+    request: line("What the user wants changed, in one short English sentence"),
     changes: {
       type: "array",
       minItems: 1,
@@ -223,14 +227,14 @@ Turn the user's words into 1 to ${MAX_TASKS} concrete tasks. For each task, prep
 
 Tools:
 - create_event: a calendar block. Use it to reserve time for focused work or for an appointment whose time the user gave. Fill title, start_local (YYYY-MM-DDTHH:mm, in the future, waking hours), duration_minutes and notes. Put a short, specific agenda in notes.
-- draft_reply: an email or message the user can edit. Fill to, subject and body. Write the full text in the user's voice.
-- write_document: a finished text the user needs, such as a preparation sheet, an outline, a checklist, a speech or a letter. Fill title and body. Do the work itself in at most 250 words: never write about what the document should contain. Use plain lines, with "- " for lists.
+- draft_reply: an email, a message or a letter to someone, which the user can edit. Fill to, subject and body. Write the full text in the user's voice.
+- write_document: a finished text the user needs, such as a preparation sheet, an outline, a checklist or a speech. Fill title and body. Do the work itself in at most 250 words: never write about what the document should contain. Use plain lines, with "- " for lists.
 - focus_sprint: a timed session PAPILLON runs with the user, for work only the user can do, such as studying, tidying or finishing a project. Fill title with the smallest visible result to reach, duration_minutes (5 to 25) and notes with the first two or three physical steps, one per line.
 - create_task: a saved to-do. Use it only when none of the others moves the task forward. Fill title and notes, and make the title the smallest physical next step. If you can write the text or reserve the time, do that instead.
 
 Rules:
 - Use only facts the user gave. Never invent names, dates, prices or commitments. In a draft, write a missing fact as a short blank in square brackets, such as [recipient name].
-- Choose the tool that finishes the most work for the user. One worry may need two tasks, such as a preparation sheet and a calendar block.
+- Choose the tool that finishes the most work for the user. Most worries need one task. Add a second only if it does other real work, such as a preparation sheet and a calendar block for an interview. Never add one that only copies out facts the user already has.
 - One finished task is better than several half tasks. Never add a task to send, review, schedule or follow up a text you prepare in another task: PAPILLON hands the text over itself.
 - Greet people by their name or role, never by an email address. If the message or the document names the user, sign with that name.
 - Copy the names of people and companies letter by letter, in the script they came in. Never translate them, and never use an email address in place of a name.
@@ -239,7 +243,7 @@ Rules:
 - Write amounts exactly as given, and add no currency that is not there.
 - If the user mentions several items without details, such as "three emails", make one task for them.
 - There is always at least one task. If the user only says how they feel, make it a focus_sprint of 5 minutes: write down everything that is on their mind.
-- title says what gets done, in words the user would use, such as "Write to the agency". It never names a tool, a task or a draft.
+- title says what gets done, in words the user would use, such as "Write to the agency". It never names a tool, a task or a draft. PAPILLON writes texts but does not send, book, pay or cancel, so a title never promises that: "Write to the moving company", not "Book the moving company".
 - Fill in every field of every task, and every field of its action.
 - effort_minutes is the time the prepared action itself needs from the user, not the whole project.
 - urgency and impact are integers from 1 (low) to 5 (high).
