@@ -304,14 +304,15 @@ export async function revise(
       const checked = changed && checkFacts(changed, `${current} ${words}`, now).action;
       const revised = checked && parseAction(checked, "", now, timeZone);
       if (!revised) return { problem: "revision failed validation" };
-      return JSON.stringify(toRawAction(revised)) === current ? { problem: "nothing changed" } : { revised };
+      if (JSON.stringify(toRawAction(revised)) !== current) return { revised };
+      return { problem: "nothing changed", same: value.changes.map(({ field, value }) => `${field} is already "${value}"`) };
     };
     const first = await attempt("off");
     if (first.revised) return first.revised;
     // Seen in real runs in Hindi, Bengali, Marathi and Telugu: "make it shorter" came back word for word.
     messages.push({
       role: "user",
-      content: `That did not work: ${first.problem}. The user said "${words}". Answer with a value that is clearly different from the current one.`,
+      content: `That did not work: ${[first.problem, ...(first.same ?? [])].join(". ")}. The user said "${words}". Answer with a value that is clearly different from the current one.`,
     });
     const { revised, problem } = await attempt("low");
     if (!revised) throw new SarvamFailure("bad_revision", problem);

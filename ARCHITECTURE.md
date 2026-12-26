@@ -48,7 +48,7 @@ A misheard yes is the worst mistake this product can make, so a spoken answer pa
 2. Any hesitant word, such as "but", "wait" or "if", blocks the approval whatever the model says.
 3. The approved values go through the same `authorize` check as the button.
 
-"Make it 6 pm" is a change, never an approval. Sarvam 105B returns only the fields that change, the screen shows the result, and PAPILLON asks again. The receipt keeps the words that approved the action and the probability.
+"Make it 6 pm" is a change, never an approval. It executes nothing, so 60% is enough for it. Sarvam 105B returns only the fields that change, the screen shows the result, and PAPILLON asks again. The receipt keeps the words that approved the action and the probability.
 
 ## State machine
 

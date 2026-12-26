@@ -14,6 +14,9 @@ export interface Decision {
 /** Below this, PAPILLON asks again instead of acting. */
 export const DECISION_THRESHOLD = 0.9;
 
+/** A change executes nothing. It comes back to the approval screen, so a likely one is enough. */
+export const CHANGE_THRESHOLD = 0.6;
+
 /** Words that make a plain approval doubtful. They block it whatever the model answers. */
 const HESITATION =
   /\b(no|not|nope|never|don'?t|do not|wait|stop|cancel|but|except|instead|change|unless|later|maybe|if)\b/i;
@@ -54,7 +57,9 @@ export async function decide(client: SarvamAIClient, words: string, action: Acti
     if (!parsed.success) throw new SarvamFailure("bad_response", "decision response shape");
     const { choice, probabilities } = parsed.data.answers.reply;
     const probability = probabilities[choice] ?? 0;
-    const doubtful = probability < DECISION_THRESHOLD || (choice === "approve" && HESITATION.test(words));
+    console.info(`[sarvam] decision: ${choice} at ${probability.toFixed(2)}`);
+    const threshold = choice === "change" ? CHANGE_THRESHOLD : DECISION_THRESHOLD;
+    const doubtful = probability < threshold || (choice === "approve" && HESITATION.test(words));
     return { reply: doubtful ? "unclear" : choice, probability };
   } catch (error) {
     throw toFailure(error);

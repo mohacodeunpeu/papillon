@@ -57,6 +57,15 @@ describe("Sarvam Prism decision", () => {
     },
   );
 
+  it("needs less certainty for a change, which executes nothing, than for a yes or a no", async () => {
+    const replyAt = async (choice: Reply, probability: number) =>
+      (await decide(network(prism(choice, probability)).client, "Six in the evening", ACTION)).reply;
+    expect(await replyAt("change", 0.7)).toBe("change");
+    expect(await replyAt("change", 0.55)).toBe("unclear");
+    expect(await replyAt("approve", 0.7)).toBe("unclear");
+    expect(await replyAt("skip", 0.7)).toBe("unclear");
+  });
+
   it("rejects an answer outside the schema", async () => {
     const { client } = network({ model: "sarvam-prism", answers: {} });
     await expect(decide(client, "yes", ACTION)).rejects.toMatchObject({ code: "bad_response" });
@@ -93,13 +102,17 @@ describe("spoken change", () => {
 
   it("asks once more when the text came back unchanged", async () => {
     const reasoning: unknown[] = [];
+    let lastMessage = "";
     const client = createClient((async (_url: string, init: RequestInit) => {
-      reasoning.push(JSON.parse(init.body as string).reasoning_effort);
+      const body = JSON.parse(init.body as string) as { reasoning_effort: unknown; messages: { content: string }[] };
+      reasoning.push(body.reasoning_effort);
+      lastMessage = body.messages.at(-1)!.content;
       return Response.json(changes(["title", reasoning.length === 1 ? ACTION.title : "Preparation"]));
     }) as typeof fetch);
     expect(await revise(client, ACTION, "a clearer title", NOW, ZONE)).toEqual({ ...ACTION, title: "Preparation" });
     // Quick first, then with some thought.
     expect(reasoning).toEqual([null, "low"]);
+    expect(lastMessage).toContain(`title is already "${ACTION.title}"`);
   });
 
   it("turns a number nobody said into a blank", async () => {
