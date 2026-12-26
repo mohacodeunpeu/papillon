@@ -205,6 +205,7 @@ async function walk() {
     const wanted = action.tool === "create_event" ? "startLocal" : action.tool === "draft_reply" ? "subject" : "title";
     const [old, changed] = [action, result.action].map((version) => JSON.stringify((version as Record<string, unknown>)[wanted]));
     expect(old !== changed, `${wanted} is still ${old}`);
+    expect(wanted !== "subject" || changed!.length < old!.length, `the subject ${old} is not shorter: ${changed}`);
     return { value: null, detail: `offered back for approval: ${wanted} ${old} is now ${changed}` };
   }).catch(() => undefined);
 
