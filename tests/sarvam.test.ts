@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoProposal } from "@/lib/demo";
-import { estimate, meter, reserve } from "@/lib/sarvam/budget";
+import { estimate, meter, reserve, restingUntil } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { planningInput, propose, readProgress, runsAway, type PlanProgress } from "@/lib/sarvam/plan";
 import { plainText, readDocument } from "@/lib/sarvam/read-document";
@@ -425,6 +425,20 @@ describe("budget", () => {
     await expect(reserve(store, "a", "tts", 1)).rejects.toMatchObject({ code: "budget" });
     await reserve(store, "b", "tts", 1.5);
     await expect(reserve(store, "c", "tts", 0.5)).rejects.toMatchObject({ code: "budget" });
+  });
+
+  it("says when real calls come back, before a visit that would not fit", async () => {
+    vi.stubEnv("SARVAM_SESSION_BUDGET_INR", "6");
+    vi.stubEnv("SARVAM_DAILY_BUDGET_INR", "10");
+    const store = new SqliteStore(":memory:");
+    const tomorrow = new Date(new Date().setUTCHours(24, 0, 0, 0)).toISOString();
+    expect(await restingUntil(store, "a")).toBeNull();
+    await reserve(store, "a", "tts", 4);
+    expect(await restingUntil(store, "a")).toBe(tomorrow);
+    expect(await restingUntil(store, "b")).toBeNull();
+    await reserve(store, "b", "tts", 4);
+    expect(await restingUntil(store, "c")).toBe(tomorrow);
+    expect(await restingUntil(store, "c", new Date(tomorrow))).toBeNull();
   });
 
   it("keeps half of the daily cap for the public site", async () => {

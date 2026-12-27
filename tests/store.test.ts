@@ -108,6 +108,9 @@ describe.each([
     expect(await spend("b", 2)).toBe(true);
     expect(await spend("c", 1)).toBe(false);
     expect(await spend("c", 3, "2026-12-26")).toBe(true);
+    expect(await store.spent("2026-12-25", "a")).toEqual({ all: 5, session: 3 });
+    expect(await store.spent("2026-12-25", "c")).toEqual({ all: 5, session: 0 });
+    expect(await store.spent("2026-12-27", "a")).toEqual({ all: 0, session: 0 });
   });
 });
 

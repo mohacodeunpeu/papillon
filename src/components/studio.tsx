@@ -45,6 +45,9 @@ const FORM: Record<RunState, number> = {
   FAILED: 0.15,
 };
 
+/** In the visitor's own time. The budget starts again at midnight UTC. */
+const clock = (moment: string) => new Date(moment).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
 const NOTHING_SOON: Soon[] = [];
 
 type Pending = "transcribing" | "planning" | "acting" | null;
@@ -489,7 +492,12 @@ export function Studio() {
             />
           )}
           {live === false && (
-            <p className="text-pollen">Live mode is not available right now. The guided demo is, and it runs in your browser.</p>
+            <p className="text-pollen">
+              {state?.liveAgainAt
+                ? `Today’s budget for real Sarvam calls is used up. It is back at ${clock(state.liveAgainAt)}. `
+                : "Live mode is not available right now. "}
+              The guided demo is ready, and it runs in your browser.
+            </p>
           )}
           {quiet && (
             <button
