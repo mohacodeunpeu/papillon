@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import { findBlanks, type Action } from "@/lib/domain";
-import { checkFacts, checkPlanFacts, copiedQuestion, lostReference, passesOnNews } from "@/lib/facts";
+import { checkFacts, checkPlanFacts, copiedQuestion, dropNews, lostReference, passesOnNews } from "@/lib/facts";
 import { rawActionSchema } from "@/lib/planner";
 
 const NOW = new Date("2026-12-26T09:00:00Z");
@@ -46,6 +46,25 @@ describe("news that only the sender of the document can give", () => {
     expect(passesOnNews(letter(body), bill, "I never received the bill")).toBe(false);
     expect(passesOnNews(letter(body), "Total due 84.20", "Help me")).toBe(false);
   });
+});
+
+describe("taking the sender's news out of a letter", () => {
+  const bill = "We have not received payment for your electricity.";
+  const drop = (body: string) => dropNews(letter(body), bill, "Help me").body;
+
+  it("leaves the rest of a real Telugu letter as it was", () => {
+    const kept = "మొత్తం బకాయి 84.20. నేను ఒకేసారి మొత్తం చెల్లించలేను.\n\nనా రిఫరెన్స్ నంబర్ NL-84213.\n\nధన్యవాదాలు,\nసామ్ రివర్స్";
+    expect(drop(`నమస్కారం,\n\nఅక్టోబర్ నుండి నవంబర్ 2026 వరకు నా విద్యుత్ బిల్లు చెల్లింపు ఇంకా రాలేదు. ${kept}`)).toBe(`నమస్కారం,\n\n${kept}`);
+  });
+
+  it("closes the gap when a whole paragraph goes", () => {
+    expect(drop("नमस्ते,\n\nमुझे बिजली का बिल नहीं मिला है।\n\nकुल राशि 84.20 है।")).toBe("नमस्ते,\n\nकुल राशि 84.20 है।");
+  });
+
+  it.each(["I have not received the bill.", "Hello,\n\nI have not received the bill for account 5520-118.\n\nThank you"])(
+    "keeps %j, which would lose its point",
+    (body) => expect(drop(body)).toBe(body),
+  );
 });
 
 describe("numbers the user never gave", () => {

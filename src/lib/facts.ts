@@ -167,3 +167,20 @@ const saysNotReceived = (text: string) => NOT_RECEIVED.some((pattern) => pattern
  */
 export const passesOnNews = ({ tool, body }: Pick<RawAction, "tool" | "body">, document: string, ownWords: string): boolean =>
   tool === "draft_reply" && saysNotReceived(body) && saysNotReceived(document) && !saysNotReceived(ownWords);
+
+/**
+ * Takes that sentence out of the letter. Asking the model for another letter was not enough: in a real run
+ * in Telugu the second one said the same. The letter stays as it is when the sentence is all it says, or
+ * when it is the only place with a reference.
+ */
+export function dropNews<T extends RawAction>(action: T, document: string, ownWords: string): T {
+  if (!passesOnNews(action, document, ownWords)) return action;
+  const lines = action.body.split("\n").map((line) =>
+    line
+      .split(/(?<=[.?!।])\s+/)
+      .filter((sentence) => !saysNotReceived(sentence))
+      .join(" "),
+  );
+  const shorter = { ...action, body: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() };
+  return /\p{L}/u.test(shorter.body) && !lostReference(action, shorter) ? shorter : action;
+}

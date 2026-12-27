@@ -144,7 +144,7 @@ A round on a preview at 19:50, with real Sarvam calls: each language once, then 
 - The Telugu subject swapped the account number for the bill number, and the account was then nowhere in the letter. A shorter text can no longer lose a reference, unless the user asks for that
 - Two of these three passed the automatic check, and only reading the log showed them. The check now refuses both
 - A reason was read aloud as "before the 4 January … deadline", because code had refused a wrong year. Now it says "before the 4 January deadline"
-- The second round, for these three languages, confirmed the Hindi and Tamil fix. It also showed a letter that was wrong: the bill says "we have not received payment", and the Hindi letter told the company that the user had not received the bill. The Telugu one said that the payment had not reached the user. Code now sees this in all six languages and asks again
+- The second round, for these three languages, confirmed the Hindi and Tamil fix. It also showed a letter that was wrong: the bill says "we have not received payment", and the Hindi letter told the company that the user had not received the bill. The Telugu one said that the payment had not reached the user. Code now sees this in all six languages. Asking the model again was not enough, because the next Telugu letter said the same, so code takes that sentence out
 - A short Telugu subject was refused because it left out the account number. Code now puts the number back itself
 - "Add a short thank you" was taken as a wish for a shorter letter, and refused when the letter grew. It no longer is
 

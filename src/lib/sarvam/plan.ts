@@ -1,7 +1,7 @@
 import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
-import { checkFacts, checkPlanFacts, copiedQuestion, greetsItsSender, lostReference, passesOnNews } from "../facts";
+import { checkFacts, checkPlanFacts, copiedQuestion, dropNews, greetsItsSender, lostReference, passesOnNews } from "../facts";
 import { asksForLess, isWrittenIn, languageOf, type LanguageCode } from "../languages";
 import {
   applyChanges,
@@ -265,7 +265,8 @@ export async function propose(
   // What the user said themselves may well come back as a question in their letter.
   const [ownWords = "", document = ""] = input.split("<document>");
   const review = (proposal: Proposal) => {
-    const { plan, strangers } = checkPlanFacts(proposal, input, now);
+    const { plan: checked, strangers } = checkPlanFacts(proposal, input, now);
+    const plan = { ...checked, tasks: checked.tasks.map((task) => ({ ...task, action: dropNews(task.action, document, ownWords) })) };
     const { tasks, downgraded } = buildPlan(proposal, now, timeZone);
     console.info(`[sarvam] ${format.name}: ${proposal.worries?.length} worries, ${proposal.tasks.length} tasks, ${tasks.length} kept`);
     const spoken = tasks.map(({ title, reason }) => `${title} ${reason}`).join(" ");
@@ -280,7 +281,7 @@ export async function propose(
     const copied = proposal.tasks
       .flatMap(({ action }) => copiedQuestion(action, document) ?? [])
       .map((question) => `The letter repeats what the document asks the user: "${question}". Give the user's own answer instead.`);
-    const news = proposal.tasks.some(({ action }) => passesOnNews(action, document, ownWords))
+    const news = plan.tasks.some(({ action }) => passesOnNews(action, document, ownWords))
       ? ["The letter says that something was not received or has not arrived. Only the sender of the document can say that. Write that the user has not paid yet, or leave it out."]
       : [];
     // Bulbul reads these lines aloud, and nobody can follow a spoken address.
