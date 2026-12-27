@@ -10,7 +10,7 @@ import type { PlanLine } from "@/app/api/runs/route";
 import type { AppState } from "@/lib/client";
 import { fillBlank, findBlanks, type Action, type Run } from "@/lib/domain";
 import { spokenText, type AnswerResult } from "@/lib/engine/engine";
-import { lostReference } from "@/lib/facts";
+import { lostReference, passesOnNews } from "@/lib/facts";
 import { isWrittenIn, LANGUAGES, readLanguage, usesScript, type LanguageCode } from "@/lib/languages";
 import { toRawAction } from "@/lib/planner";
 
@@ -179,6 +179,8 @@ async function walk() {
           console.log(JSON.stringify(line.run.tasks, null, 2));
           const spoken = line.run.tasks.map((item) => `${item.title} ${item.reason}`).join(" ");
           expect(isWrittenIn(language, spoken), `not written in ${LANGUAGES[language].name}: ${spoken.slice(0, 120)}`);
+          const letter = line.run.tasks.map((item) => toRawAction(item.action)).find((item) => passesOnNews(item, text, script.request));
+          expect(!letter, `the letter says that something has not arrived: ${letter?.body}`);
           return {
             value: line.run,
             detail: `${line.run.tasks.length} tasks, ${updates} live updates, first after ${first} ms. First move: ${task.title} (${task.action.tool})`,

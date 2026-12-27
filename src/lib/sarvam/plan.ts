@@ -1,7 +1,7 @@
 import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
-import { checkFacts, checkPlanFacts, copiedQuestion, greetsItsSender, lostReference } from "../facts";
+import { checkFacts, checkPlanFacts, copiedQuestion, greetsItsSender, lostReference, passesOnNews } from "../facts";
 import { asksForLess, isWrittenIn, languageOf, type LanguageCode } from "../languages";
 import {
   applyChanges,
@@ -263,7 +263,7 @@ export async function propose(
   ];
   const format = { name: "papillon_plan", jsonSchema: proposalJsonSchema, schema: proposalSchema };
   // What the user said themselves may well come back as a question in their letter.
-  const [, document = ""] = input.split("<document>");
+  const [ownWords = "", document = ""] = input.split("<document>");
   const review = (proposal: Proposal) => {
     const { plan, strangers } = checkPlanFacts(proposal, input, now);
     const { tasks, downgraded } = buildPlan(proposal, now, timeZone);
@@ -280,11 +280,14 @@ export async function propose(
     const copied = proposal.tasks
       .flatMap(({ action }) => copiedQuestion(action, document) ?? [])
       .map((question) => `The letter repeats what the document asks the user: "${question}". Give the user's own answer instead.`);
+    const news = proposal.tasks.some(({ action }) => passesOnNews(action, document, ownWords))
+      ? ["The letter says that something was not received or has not arrived. Only the sender of the document can say that. Write that the user has not paid yet, or leave it out."]
+      : [];
     // Bulbul reads these lines aloud, and nobody can follow a spoken address.
     const unspeakable = tasks.some(({ title, reason }) => `${title} ${reason}`.includes("@"))
       ? ["A title or a reason holds an email address. Use the name instead."]
       : [];
-    return { plan, problems: [...wrongLanguage, ...forgottenWorries(proposal), ...unknown, ...greetings, ...copied, ...unspeakable, ...downgraded] };
+    return { plan, problems: [...wrongLanguage, ...forgottenWorries(proposal), ...unknown, ...greetings, ...copied, ...news, ...unspeakable, ...downgraded] };
   };
   try {
     let best: ReturnType<typeof review> | undefined;
@@ -343,8 +346,9 @@ export async function revise(
   let problem = "revision failed validation";
   /** Used when the second try is no better: only a little shorter, or with a number that became a blank. */
   let slight: Action | undefined;
+  let mended: Action | undefined;
   let blanked: Action | undefined;
-  const apply = (changes: Changes): Action | null => {
+  const apply = (changes: Changes, mend = true): Action | null => {
     const changed = applyChanges(action, changes);
     if (!changed) return null;
     const checked = checkFacts(changed, `${JSON.stringify(before)} ${words} ${english ?? ""}`, now);
@@ -359,7 +363,14 @@ export async function revise(
       blanked ??= revised;
     } else if (shorter && losesScript(before, after)) problem = "it is in another language. Keep the language of the current value";
     else if (shorter && !dropsFacts && lostReference(before, after)) {
-      problem = `${lostReference(before, after)} is no longer in the action. Keep it in the new value`;
+      const lost = lostReference(before, after);
+      // The model often writes a good short line without the number, so code puts the number back.
+      const [change] = changes.changes;
+      if (mend && change && changes.changes.length === 1 && (change.field === "subject" || change.field === "title")) {
+        const whole = apply({ changes: [{ ...change, value: `${change.value.trim().replace(/[.,:;\s-]+$/, "")}, ${lost}` }] }, false);
+        if (whole) return whole;
+      }
+      problem = `${lost} is no longer in the action. Keep it in the new value`;
     } else if (shorter && !isShorter(before, after, 0.8)) {
       problem = "it is hardly shorter";
       slight ??= revised;

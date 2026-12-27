@@ -181,6 +181,14 @@ describe("spoken change", () => {
     expect(bodies[1]).toContain(problem);
   });
 
+  it("puts the account number back when a good short subject left it out", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "చెల్లింపు ప్రణాళిక అభ్యర్థన - Account 5520-118", body: "నమస్కారం" };
+    const { client, bodies } = network(changes(["subject", "చెల్లింపు ప్రణాళిక"]));
+    const revised = await revise(client, letter, "విషయాన్ని చిన్నగా చేయండి", NOW, ZONE, "Make the topic small");
+    expect(revised).toEqual({ ...letter, subject: "చెల్లింపు ప్రణాళిక, 5520-118" });
+    expect(bodies).toHaveLength(1);
+  });
+
   it("lets a number go when the user asks for that", async () => {
     const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan for account 5520-118", body: "Hello" };
     const { client } = network(changes(["subject", "Payment plan"]));

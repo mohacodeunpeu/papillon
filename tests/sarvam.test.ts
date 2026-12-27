@@ -197,6 +197,15 @@ describe("Sarvam 105B", () => {
     expect(await propose(own.client, planningInput("Can you not pay everything at once?", "A bill"), NOW, ZONE, "en-IN")).toEqual(asks);
   });
 
+  it("asks again when a letter passes on what the company said about its payment", async () => {
+    const reply = demoProposal(NOW, ZONE).tasks.find(({ action }) => action.tool === "draft_reply")!;
+    const letter = (body: string) => ({ summary: "A bill", tasks: [{ ...reply, action: { ...reply.action, body } }] });
+    const [wrong, right] = [letter("I have not received the payment."), letter("I have not paid yet.")];
+    const { client, calls } = network({ json: chat(JSON.stringify(wrong)) }, { json: chat(JSON.stringify(right)) });
+    expect(await propose(client, planningInput("Help me", "We have not received your payment."), NOW, ZONE, "en-IN")).toEqual(right);
+    expect(String(calls[1]!.body)).toContain("Only the sender of the document can say that");
+  });
+
   it("asks again when a line that is read aloud holds an email address", async () => {
     const reply = demoProposal(NOW, ZONE).tasks.find(({ action }) => action.tool === "draft_reply")!;
     const about = (reason: string) => ({ summary: "A bill", tasks: [{ ...reply, reason }] });

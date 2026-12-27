@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import { findBlanks, type Action } from "@/lib/domain";
-import { checkFacts, checkPlanFacts, copiedQuestion, lostReference } from "@/lib/facts";
+import { checkFacts, checkPlanFacts, copiedQuestion, lostReference, passesOnNews } from "@/lib/facts";
 import { rawActionSchema } from "@/lib/planner";
 
 const NOW = new Date("2026-12-26T09:00:00Z");
@@ -20,6 +20,31 @@ describe("a question copied from the document", () => {
   ])("%s", (body, expected) => {
     expect(copiedQuestion(letter(body), bill)).toBe(expected);
     expect(copiedQuestion({ ...letter(body), tool: "write_document" }, bill)).toBeNull();
+  });
+});
+
+describe("news that only the sender of the document can give", () => {
+  const bill = "Second reminder. We have not received payment for your electricity from October to November 2026.";
+
+  it.each([
+    ["मुझे अक्टूबर से नवंबर 2026 तक की बिजली का बिल नहीं मिला है।", true],
+    ["मुझे अक्टूबर से नवंबर 2026 तक की बिजली का बिल अभी तक प्राप्त हुआ है।", true],
+    ["నా విద్యుత్ బిల్లు చెల్లింపు నాకు ఇంకా అందలేదు.", true],
+    ["నా విద్యుత్ బిల్లు చెల్లింపు ఇంకా రాలేదు.", true],
+    ["मला बिल मिळाले नाही.", true],
+    ["আমি বিলটা পাইনি।", true],
+    ["எனக்கு பில் கிடைக்கவில்லை.", true],
+    ["I haven't received the bill yet.", true],
+    ["I have not paid the bill yet.", false],
+    ["मैंने अभी तक भुगतान नहीं किया है।", false],
+    ["मला 21 December 2026 रोजीचे पत्र मिळाले.", false],
+    ["আমি বিদ্যুতের বিল পরিশোধ করিনি।", false],
+    ["electricity bill-ஐ செலுத்தவில்லை.", false],
+  ])("%s", (body, expected) => {
+    expect(passesOnNews(letter(body), bill, "Help me")).toBe(expected);
+    // The user may say it themselves, and a document that does not say it cannot have been copied.
+    expect(passesOnNews(letter(body), bill, "I never received the bill")).toBe(false);
+    expect(passesOnNews(letter(body), "Total due 84.20", "Help me")).toBe(false);
   });
 });
 

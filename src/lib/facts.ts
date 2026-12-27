@@ -148,3 +148,22 @@ export function copiedQuestion({ tool, body }: RawAction, source: string): strin
   // A short one, such as "Is that OK?", can be in both by chance.
   return questions.map((question) => question.trim()).find((question) => question.length >= 20 && plain(source).includes(plain(question))) ?? null;
 }
+
+/** "Not received" and "has not arrived", as people write it in the six languages. */
+const NOT_RECEIVED = [
+  /\b(?:not|never|\w+n['’]t)\b[^.?!\n]{0,20}\b(?:receive|received|arrived|reached)\b/i,
+  /नहीं\s+(?:मिल|पहु|आई|आय)|प्राप्त\s+नहीं|अभी\s+तक\s+(?:मिल|प्राप्त)/u,
+  /(?:मिळाल|पोहोचल|आल)\S*\s+नाही|प्राप्त\s+(?:झाल\S*\s+)?नाही/u,
+  /পাইনি|পাননি|আসেনি|পৌঁছা\S*নি|পাও\S*\s+যা\S*নি/u,
+  /అందలేదు|రాలేదు|చేరలేదు|అందుకోలేదు/u,
+  /கிடைக்கவில்லை|வரவில்லை|பெறவில்லை|சேரவில்லை/u,
+];
+const saysNotReceived = (text: string) => NOT_RECEIVED.some((pattern) => pattern.test(text));
+
+/**
+ * Whether a letter passes on the sender's own news. A bill said "we have not received your payment", and in
+ * real runs the letter told the company, in Hindi and Telugu, that the user had not received the bill or the
+ * payment. Something the user said themselves may of course be in their letter.
+ */
+export const passesOnNews = ({ tool, body }: Pick<RawAction, "tool" | "body">, document: string, ownWords: string): boolean =>
+  tool === "draft_reply" && saysNotReceived(body) && saysNotReceived(document) && !saysNotReceived(ownWords);
