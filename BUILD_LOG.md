@@ -112,3 +112,16 @@ The hackathon opened at 19:30. Before that, only the rules and the Sarvam docume
 
 - No test with a real voice or on a real iPhone
 - The benchmark on the public site is older than these rules. A second one follows once they are live
+
+## Day 4: 27 December 2026
+
+The day starts at midnight in India, which is 19:30 on 26 December in Paris.
+
+**Built**
+
+- The home page knows when the budget for real Sarvam calls is used up. Before, it still offered the microphone, and visitors were refused only after they had told their story. Now it says when the budget comes back, in their own time, and puts the guided demo first. It does so as soon as less than one whole visit is left, so nobody is cut off halfway
+
+**Checked**
+
+- Home page with a spent budget on a computer and a phone size: no microphone, no overflow, and the guided demo opens
+- Both databases report the same amounts, for the day and for the visitor

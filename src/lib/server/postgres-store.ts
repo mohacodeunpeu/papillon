@@ -200,6 +200,13 @@ export class PostgresStore implements ServerStore {
     return false;
   }
 
+  async spent(day: string, sessionId: string): Promise<{ all: number; session: number }> {
+    const session = `session:${sessionId}`;
+    const rows = await this.query("SELECT scope, inr FROM papillon.spend WHERE day = $1 AND scope IN ('all', $2)", [day, session]);
+    const of = (scope: string) => Number(rows.find((row) => row.scope === scope)?.inr ?? 0);
+    return { all: of("all"), session: of(session) };
+  }
+
   async releaseSpend({ day, sessionId, inr }: Spend): Promise<void> {
     await this.query("UPDATE papillon.spend SET inr = inr - $1 WHERE day = $2 AND scope IN ('all', $3)", [
       inr,
