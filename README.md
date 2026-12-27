@@ -58,7 +58,7 @@ Finished work opens in your own apps with everything filled in: Google Calendar,
 
 English, Hindi, Bengali, Marathi, Telugu and Tamil. The choice covers what PAPILLON hears, writes and says. Buttons and labels stay in English.
 
-The five Indian languages have been tested against a stubbed Sarvam network only, not yet with real voices. Their fixed sentences have not been read by a native speaker yet.
+Each language passed the whole journey on 27 December with real Sarvam calls, on a preview of this version: 10 steps of 10, one run each, with a synthetic voice. Telugu is the least proven, because its last run changed a time and not a letter. No real speaker has tried them, and no native speaker has read the fixed sentences yet.
 
 ## Run it
 

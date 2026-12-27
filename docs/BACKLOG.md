@@ -35,7 +35,8 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 
 - [x] Hindi in the whole journey
 - [x] Bengali, Marathi, Telugu and Tamil: sentences, voices, times and hesitant words
-- [ ] A real run in each Indian language with `npm run check:site`
+- [x] A real run in each Indian language with `npm run check:site`, on a preview
+- [ ] The same six runs on the public site, once this version is live
 - [ ] Each Indian language checked by a native speaker
 - [ ] Google Calendar and Gmail drafts through OAuth
 

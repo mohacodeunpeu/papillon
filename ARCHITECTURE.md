@@ -36,6 +36,8 @@ The model lists the user's worries before it writes any task, and says which wor
 
 The number check exists because of a real run: the model copied account 5520-118 as 5520-112, and the letter looked perfect.
 
+A letter is checked for whose voice it uses as well. When a bill says "we have not received payment" and the letter repeats that as if the user had said it, code takes the sentence out. A text that the user asked to shorten has to be shorter, stay in its language and keep its account number.
+
 ## Text from a photo is data
 
 A letter can contain any sentence, including one that looks like an instruction. Its text goes to the planner inside a `<document>` tag, as facts about the user's situation. Even if the model were misled, it could only change a proposal: the user sees the exact result on screen, and nothing runs without their approval.

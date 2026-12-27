@@ -13,6 +13,8 @@ Live: https://papillon-kappa.vercel.app
 
 In live mode, add the photo or voice: tap **A sample bill**, or the microphone, then answer aloud. Try "maybe later" or "yes, but at 6". Neither executes anything.
 
+To hear it in another language, pick one under the microphone before you speak. PAPILLON then listens, writes and speaks in it. Buttons stay in English.
+
 ## What is different
 
 | Usual assistant | PAPILLON | Where to look |
@@ -32,6 +34,7 @@ In live mode, add the photo or voice: tap **A sample bill**, or the microphone, 
 | Sarvam 105B, streamed with a strict schema | Nothing would be prepared |
 | Sarvam Prism | A misheard yes could act |
 | Bulbul v4 Flash | You would have to keep looking at the screen |
+| Mayura | A yes in Hindi or Tamil would be checked in one language only |
 
 Each call has a timeout, one retry, a validated response and a reserved cost. A daily budget stops the spending, not the user: the guided demo keeps working.
 
@@ -41,7 +44,8 @@ Each call has a timeout, one retry, a validated response and a reserved cost. A 
 - Tested by hand in Chrome, on desktop and phone sizes: the guided demo, also with the connection cut.
 - Tested on the public site with real Sarvam calls: [one full journey in English](LIVE_CHECK.md), 10 steps of 10, from a photo of an invented bill to the spoken receipt. One visit, with a synthetic voice.
 - Measured on the public site with real Sarvam calls: [20 requests in English](../BENCHMARKS.md). All 20 became a plan, half of them in 841 ms or less. 15 first moves were executed and verified, and 5 were focus sprints, which were started. The blanks were filled by a script, so this says nothing about how good the texts are.
-- **Not proven yet**: real voices, a real iPhone.
+- Tested on a preview with real Sarvam calls: the same journey in Hindi, Bengali, Marathi, Telugu and Tamil, 10 steps of 10, one run each. The runs also found the mistakes listed in the [build log](../BUILD_LOG.md).
+- **Not proven yet**: real voices, a real iPhone, and Indian-language texts read by a native speaker.
 - PAPILLON writes messages and never sends them. It opens Gmail or WhatsApp with the text filled in, and you press send. The receipt says "saved", not "sent".
 
 More: [architecture](../ARCHITECTURE.md), [build log with the mistakes](../BUILD_LOG.md), [benchmarks](../BENCHMARKS.md).

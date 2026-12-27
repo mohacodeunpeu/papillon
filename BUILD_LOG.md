@@ -148,6 +148,19 @@ A round on a preview at 19:50, with real Sarvam calls: each language once, then 
 - A short Telugu subject was refused because it left out the account number. Code now puts the number back itself
 - "Add a short thank you" was taken as a wish for a shorter letter, and refused when the letter grew. It no longer is
 
+**Measured**
+
+On previews of this version, between 19:50 and 20:08 on 27 December, with real Sarvam calls and a synthetic voice. The first round ran before the fixes above, and only the languages that had a problem ran again after them.
+
+| Language | Last run | What the runs before it showed |
+| --- | --- | --- |
+| English, Bengali, Marathi | 10 of 10 | Passed at the first run |
+| Hindi | 10 of 10 | A subject that was not shorter, then a false sentence in the letter |
+| Tamil | 10 of 10 | A subject that came back in English |
+| Telugu | 10 of 10 | A lost account number, a refused edit, a false sentence. The last run began with a calendar block, so the letter was not edited again |
+
+20 requests in English: all 20 became a plan, 15 first moves were verified and 5 sprints were started. Median 1.1 s, 95th percentile 2.2 s. One weak plan is left: "Send the first job application" promises to send, and leaves out the second application.
+
 **Filmed**
 
 - One real visit to the public site on 27 December at 01:05, in one take: 84 seconds with its captions, not sped up, with synthetic voices. It also shows a weakness of the version that was live then: a second task that only sends the first letter. The version above keeps one task per worry
