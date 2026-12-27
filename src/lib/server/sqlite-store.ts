@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Run, SavedTask, ToolName } from "../domain";
-import type { ServerStore, StoredArtifact, StoredRun } from "../engine/store";
+import type { ServerStore, Spend, SpendCaps, StoredArtifact, StoredRun } from "../engine/store";
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS runs (
@@ -134,15 +134,9 @@ export class SqliteStore implements ServerStore {
     return this.getTask(sessionId, taskId);
   }
 
-  async reserveSpend(request: {
-    sessionId: string;
-    service: string;
-    inr: number;
-    dailyLimit: number;
-    sessionLimit: number;
-  }): Promise<boolean> {
+  async reserveSpend(request: Spend & SpendCaps): Promise<boolean> {
     const now = new Date().toISOString();
-    const day = now.slice(0, 10);
+    const { day } = request;
     // One conditional insert, so checking the cap and recording the spend cannot be split.
     const { changes } = this.db
       .prepare(
@@ -157,6 +151,22 @@ export class SqliteStore implements ServerStore {
         day, request.sessionId, request.inr, request.sessionLimit,
       );
     return Number(changes) === 1;
+  }
+
+  async spent(day: string, sessionId: string): Promise<{ all: number; session: number }> {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(inr), 0) AS everyone, COALESCE(SUM(CASE WHEN session_id = ? THEN inr END), 0) AS session
+         FROM spend WHERE day = ?`,
+      )
+      .get(sessionId, day);
+    return { all: Number(row?.everyone), session: Number(row?.session) };
+  }
+
+  async releaseSpend({ day, sessionId, service, inr }: Spend): Promise<void> {
+    this.db
+      .prepare("INSERT INTO spend (day, session_id, service, inr, at) VALUES (?, ?, ?, ?, ?)")
+      .run(day, sessionId, service, -inr, new Date().toISOString());
   }
 
   /** Spend rows stay, because deleting them would let a visitor reset the budget. */

@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { findBlanks, type Action, type Run, type Task } from "@/lib/domain";
+import { DEFAULT_LANGUAGE, languageOf } from "@/lib/languages";
 import { Sheet } from "./artifact/sheets";
 import { VoiceAnswer } from "./voice-answer";
 
@@ -45,7 +46,7 @@ export function Move({ run, task, busy: working, onApprove, onSkip, onLater, aut
         if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
       }}
     >
-      <div className={working ? "folding" : "unfold"}>
+      <div lang={languageOf(run.language).html} className={working ? "folding" : "unfold"}>
         <Sheet action={action} onChange={setAction} />
       </div>
 
@@ -76,6 +77,7 @@ export function Move({ run, task, busy: working, onApprove, onSkip, onLater, aut
             <VoiceAnswer
               runId={run.id}
               taskId={task.id}
+              language={run.language ?? DEFAULT_LANGUAGE}
               action={action}
               disabled={working}
               autoListen={autoListen}

@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { DEFAULT_LANGUAGE } from "@/lib/languages";
 import { revisionPrompt } from "@/lib/planner";
-import { estimate, reserve } from "@/lib/sarvam/budget";
+import { estimate, meter, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { decide } from "@/lib/sarvam/decide";
-import { MAX_REVISION_TOKENS, revise } from "@/lib/sarvam/plan";
+import { MAX_REVISION_REQUESTS, MAX_REVISION_TOKENS, revise } from "@/lib/sarvam/plan";
+import { toEnglish } from "@/lib/sarvam/translate";
 import { answer, EngineError } from "@/lib/engine/engine";
 import { getStore, readJson, respond, sessionFor, siteOf } from "@/lib/server/http";
 
@@ -33,16 +35,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       runId: (await params).id,
       site: siteOf(request),
       ...body.data,
-      decide: async (words, action) => {
-        await reserve(store, sessionId, "decision", estimate.decision(size));
-        return decide(client, words, action);
+      decide: async (words, action, language) => {
+        let english: string | undefined;
+        if (language !== DEFAULT_LANGUAGE) {
+          await reserve(store, sessionId, "translation", estimate.translation(words.length));
+          english = await toEnglish(client, words, language);
+        }
+        await reserve(store, sessionId, "decision", estimate.decision(size + (english?.length ?? 0)));
+        return decide(client, words, action, english);
       },
-      revise: async (words, action, timeZone) => {
+      revise: async (words, action, timeZone, english) => {
         const now = new Date();
-        const input = revisionPrompt(now, timeZone).length + size;
-        // Doubled because an edit that changes nothing is asked for once more.
-        await reserve(store, sessionId, "chat", 2 * estimate.chat(input, MAX_REVISION_TOKENS));
-        return revise(client, action, words, now, timeZone);
+        const input = revisionPrompt(now, timeZone).length + size + (english?.length ?? 0);
+        const spend = await meter(store, sessionId, "chat", MAX_REVISION_REQUESTS, estimate.chat(input, MAX_REVISION_TOKENS));
+        return spend((onCost) => revise(client, action, words, now, timeZone, english, onCost));
       },
     });
     return NextResponse.json(result);

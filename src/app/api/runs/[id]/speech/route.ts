@@ -1,3 +1,4 @@
+import { DEFAULT_LANGUAGE } from "@/lib/languages";
 import { estimate, reserve } from "@/lib/sarvam/budget";
 import { createClient } from "@/lib/sarvam/client";
 import { speak } from "@/lib/sarvam/speak";
@@ -16,7 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const client = createClient();
     await reserve(store, sessionId, "tts", estimate.tts(text.length));
-    const audio = await speak(client, text);
+    const audio = await speak(client, text, stored.run.language ?? DEFAULT_LANGUAGE);
     return new Response(new Uint8Array(audio), {
       headers: { "Content-Type": "audio/mpeg", "Cache-Control": "private, no-store" },
     });

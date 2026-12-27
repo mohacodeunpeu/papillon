@@ -226,7 +226,7 @@ describe("skipping and erasing", () => {
   });
 
   it("erases one session only and keeps the spend record", async () => {
-    const spend = { sessionId: ME, service: "tts" as const, inr: 6, dailyLimit: 100, sessionLimit: 10 };
+    const spend = { day: "2026-12-25", sessionId: ME, service: "tts" as const, inr: 6, dailyLimit: 100, sessionLimit: 10 };
     expect(await store.reserveSpend(spend)).toBe(true);
     await store.deleteSession(ME);
     expect(await store.getRun(ME, run.id)).toBeNull();
