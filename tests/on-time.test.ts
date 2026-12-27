@@ -68,6 +68,7 @@ describe("when the time comes", () => {
         runId: plan.id,
         taskId,
         mode: "live",
+        language: "en-IN",
         title: "Interview prep: three stories",
         startsAt: "2026-12-27T09:00:00.000Z",
         endsAt: "2026-12-27T09:45:00.000Z",

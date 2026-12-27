@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { chime, TIME_IS_UP } from "@/lib/chime";
 import { EARLY_MS, type OpenWork } from "@/lib/domain";
+import { languageOf } from "@/lib/languages";
 
 export type Soon = OpenWork["soon"][number];
 
@@ -63,7 +64,7 @@ export function OnTime({
   return (
     <section aria-labelledby="on-time" className="arrive flex flex-col items-center sm:mt-8">
       <p className="text-lg font-semibold text-pollen">{early ? `Starts at ${clock(block.startsAt)}` : "It is time."}</p>
-      <h1 id="on-time" className="mt-2 max-w-3xl text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl">
+      <h1 id="on-time" lang={languageOf(block.language).html} className="mt-2 max-w-3xl text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl">
         {block.title}
       </h1>
       <p className="mt-4 max-w-xl text-lg text-mist">
