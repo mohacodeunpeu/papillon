@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { demoProposal } from "@/lib/demo";
 import { findBlanks, type Action } from "@/lib/domain";
-import { checkFacts, checkPlanFacts, copiedQuestion } from "@/lib/facts";
+import { checkFacts, checkPlanFacts, copiedQuestion, lostReference } from "@/lib/facts";
 import { rawActionSchema } from "@/lib/planner";
 
 const NOW = new Date("2026-12-26T09:00:00Z");
@@ -70,7 +70,33 @@ describe("numbers the user never gave", () => {
     const proposal = demoProposal(NOW, "Europe/Paris");
     const first = { ...proposal.tasks[0]!, title: "Pay 84.90", reason: "It is due on 4 January 2020." };
     const { plan, strangers } = checkPlanFacts({ ...proposal, tasks: [first] }, BILL, NOW);
-    expect(plan.tasks[0]).toMatchObject({ title: "Pay …", reason: "It is due on 4 January …." });
+    expect(plan.tasks[0]).toMatchObject({ title: "Pay …", reason: "It is due on 4 January." });
     expect(strangers).toEqual(["84.90", "2020"]);
+  });
+
+  it.each([
+    ["Send it before the 4 January 2026 deadline.", "Send it before the 4 January deadline."],
+    ["Send it by January 4, 2026.", "Send it by January 4."],
+    ["4 जनवरी 2026 से पहले भेजो।", "4 जनवरी से पहले भेजो।"],
+    ["Quote 7731 in the letter.", "Quote … in the letter."],
+  ])("reads %j without the wrong number", (reason, spoken) => {
+    const proposal = demoProposal(NOW, "Europe/Paris");
+    const { plan } = checkPlanFacts({ ...proposal, tasks: [{ ...proposal.tasks[0]!, reason }] }, BILL, NOW);
+    expect(plan.tasks[0]!.reason).toBe(spoken);
+  });
+});
+
+describe("a reference that an edit took out", () => {
+  const before = { ...letter("Reference NL-84213."), subject: "Account 5520-118" };
+
+  it("is named when it is nowhere in the action any more", () => {
+    expect(lostReference(before, { ...before, subject: "Plan for NL-84213" })).toBe("5520-118");
+    expect(lostReference(before, { ...before, subject: "खाता ५५२०-११८" })).toBeUndefined();
+    expect(lostReference(before, { ...before, subject: "NL-84213", body: "Account 5520-118." })).toBe(undefined);
+  });
+
+  it("does not count a date, a year, a time or an amount", () => {
+    const dated = { ...letter("Hi"), subject: "84.20 due on 2027-01-04 at 18:00, year 2027, flat 12" };
+    expect(lostReference(dated, { ...dated, subject: "Bill" })).toBeUndefined();
   });
 });

@@ -165,6 +165,28 @@ describe("spoken change", () => {
     expect(bodies[1]).toContain("5520-112 is not in the action");
   });
 
+  // The three edits that went wrong in the real runs of 27 December, with what the model answered then.
+  it.each([
+    ["Hindi, as long as before", "विषय छोटा कर दो", "Make the subject small", "भुगतान योजना के लिए अनुरोध - खाता 5520-118", "भुगतान योजना के लिए अनुरोध (खाता 5520-118)", "भुगतान योजना, 5520-118", "it is not shorter"],
+    ["Tamil, now in English", "சப்ஜெக்ட்டைச் சுருக்குங்கள்", "Condense the subject", "இரண்டாவது நினைவூட்டல் - Account 5520-118", "2nd reminder - Account 5520-118", "நினைவூட்டல் 5520-118", "it is in another language"],
+    ["Telugu, without the account number", "విషయాన్ని చిన్నగా చేయండి", "Make the topic small", "చెల్లింపు ప్రణాళిక అభ్యర్థన - ఖాతా 5520-118", "రిఫరెన్స్ NL-84213 కోసం చెల్లింపు ప్రణాళిక", "చెల్లింపు ప్రణాళిక, 5520-118", "5520-118 is no longer in the action"],
+  ])("asks again for a shorter subject in %s", async (_, words, english, subject, bad, good, problem) => {
+    const letter: Action = { tool: "draft_reply", to: "", subject, body: "NL-84213" };
+    const bodies: string[] = [];
+    const client = createClient((async (_url: string, init: RequestInit) => {
+      bodies.push(String(init.body));
+      return streamed(bodies.length === 1 ? changes(["subject", bad]) : JSON.stringify({ field: "subject", versions: [bad, good, good] }));
+    }) as typeof fetch);
+    expect(await revise(client, letter, words, NOW, ZONE, english)).toEqual({ ...letter, subject: good });
+    expect(bodies[1]).toContain(problem);
+  });
+
+  it("lets a number go when the user asks for that", async () => {
+    const letter: Action = { tool: "draft_reply", to: "", subject: "Payment plan for account 5520-118", body: "Hello" };
+    const { client } = network(changes(["subject", "Payment plan"]));
+    expect(await revise(client, letter, "Make it shorter, without the account number", NOW, ZONE)).toEqual({ ...letter, subject: "Payment plan" });
+  });
+
   it("falls back to a plain request when the stream breaks", async () => {
     const streams: unknown[] = [];
     const client = createClient((async (_url: string, init: RequestInit) => {

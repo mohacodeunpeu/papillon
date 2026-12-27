@@ -1,8 +1,8 @@
 import type { SarvamAI, SarvamAIClient } from "sarvamai";
 import { z } from "zod";
 import type { Action } from "../domain";
-import { checkFacts, checkPlanFacts, copiedQuestion, greetsItsSender } from "../facts";
-import { isWrittenIn, languageOf, type LanguageCode } from "../languages";
+import { checkFacts, checkPlanFacts, copiedQuestion, greetsItsSender, lostReference } from "../facts";
+import { asksForLess, isWrittenIn, languageOf, type LanguageCode } from "../languages";
 import {
   applyChanges,
   buildPlan,
@@ -338,7 +338,8 @@ export async function revise(
     { role: "system", content: revisionPrompt(now, timeZone) },
     { role: "user", content: JSON.stringify({ action: before, user_said: words, ...(english && { user_said_in_english: english }) }) },
   ];
-  const shorter = SHORTER.test(english ?? words);
+  const shorter = asksForLess(words, english);
+  const dropsFacts = DROPS_FACTS.test(english ?? words);
   let problem = "revision failed validation";
   /** Used when the second try is no better: only a little shorter, or with a number that became a blank. */
   let slight: Action | undefined;
@@ -356,6 +357,9 @@ export async function revise(
     else if (checked.strangers.length > 0) {
       problem = `${checked.strangers.join(", ")} is not in the action. Copy every number exactly`;
       blanked ??= revised;
+    } else if (shorter && losesScript(before, after)) problem = "it is in another language. Keep the language of the current value";
+    else if (shorter && !dropsFacts && lostReference(before, after)) {
+      problem = `${lostReference(before, after)} is no longer in the action. Keep it in the new value`;
     } else if (shorter && !isShorter(before, after, 0.8)) {
       problem = "it is hardly shorter";
       slight ??= revised;
@@ -423,12 +427,18 @@ function retryNote(before: RawAction, changes: Changes | undefined, words: strin
 
 const TEXTS = ["title", "subject", "body", "notes"] as const;
 
-const SHORTER = /\b(?:short|shorter|shorten|briefer|concise)\b/i;
+/** The user wants a number gone, so a shorter text may lose it. */
+const DROPS_FACTS = /\b(?:without|remove|delete|drop|leave out|take out)\b/i;
 
 /** Every text that changed has to be shorter. A short subject does not make up for a longer letter. */
 const isShorter = (before: RawAction, after: RawAction, share = 1) =>
   after.duration_minutes < before.duration_minutes ||
   TEXTS.every((field) => after[field] === before[field] || after[field].length < before[field].length * share);
+
+/** A real run in Tamil shortened a subject to "2nd reminder - Account 5520-118". */
+const losesScript = (before: RawAction, after: RawAction) =>
+  TEXTS.some((field) => NOT_LATIN.test(before[field]) && /\p{L}/u.test(after[field]) && !NOT_LATIN.test(after[field]));
+const NOT_LATIN = /[^\p{Script=Latin}\P{L}]/u;
 
 /** A real run in Marathi shortened a subject to "...". Only notes may be removed. */
 const losesText = (before: RawAction, after: RawAction) =>

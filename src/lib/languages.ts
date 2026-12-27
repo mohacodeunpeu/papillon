@@ -364,6 +364,25 @@ export function isWrittenIn(language: LanguageCode, text: string): boolean {
   return native > 0 && native >= 0.6 * letters.length;
 }
 
+/**
+ * Ways to ask for less text. "Make" is part of each one, so "ask for a small discount" is not one of them.
+ * The English translation alone is not enough: in real runs in Hindi, Tamil and Telugu a request for
+ * a shorter subject was not recognised, and the new subject was as long as the old one.
+ */
+const ASKS_FOR_LESS = [
+  /\b(?:shorter|shorten|smaller|briefer|condense|too long)\b/i,
+  /\b(?:make|keep|cut|be)\b[^.]{0,40}(?<!\ba )\b(?:short|small|brief|concise)\b/i,
+  /\b(?:short|small|brief|concise) (?:subject|title|letter|message|text|version|one)\b/i,
+  /(?:छोट|लहान|संक्षिप्त)\S*\s+(?:कर|बना)/u,
+  /(?:ছোট|সংক্ষিপ্ত|সংক্ষেপ)\S*\s+কর/u,
+  /(?:చిన్న|సంక్షిప్త)\S*\s+(?:చేయ|చెయ్)|కుదించ/u,
+  /சுருக்|சிறி[யத]\S*(?:ாக்கு|\s+(?:ஆக்கு|செய்))/u,
+];
+
+/** Whether a spoken change asks for a shorter text, in the user's words or in their translation. */
+export const asksForLess = (words: string, english = ""): boolean =>
+  ASKS_FOR_LESS.some((pattern) => pattern.test(words) || pattern.test(english));
+
 /** Whether a text has at least one letter of the language, for short lines made mostly of names and numbers. */
 export const usesScript = (language: LanguageCode, text: string): boolean =>
   new RegExp(`\\p{Script=${LANGUAGES[language].script}}`, "u").test(text);

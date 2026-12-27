@@ -41,8 +41,8 @@ New features stop on 28 December at 19:30 CET. The last day is for fixes, video 
 
 ## Submission
 
-- [ ] Video, 60 to 90 seconds
-- [ ] English pitch
+- [x] Video, 60 to 90 seconds
+- [x] English pitch: `SUBMISSION.md`
 - [ ] Sarvam product feedback form
 - [ ] Final form, once published on Discord
 

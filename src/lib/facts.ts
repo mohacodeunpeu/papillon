@@ -94,6 +94,23 @@ export function checkFacts(action: RawAction, source: string, now: Date): { acti
   return { action: checked, strangers };
 }
 
+/** Dates, years, times and amounts are not references: a letter can lose one of them and still be understood. */
+const isReference = (number: string) =>
+  joined(number).length >= 4 && !/[.,:]/.test(number) && !/^(?:19|20)\d{2}$/.test(number) && !NUMERIC_DATE.test(number);
+
+/**
+ * A reference that an edit took out of the whole action. In a real run in Telugu a shorter subject gave
+ * the bill number instead of the account number, which was then nowhere in the letter.
+ */
+export function lostReference(before: RawAction, after: RawAction): string | undefined {
+  const numbers = (action: RawAction) => FIELDS.flatMap((field) => plainDigits(action[field]).match(/\d(?:[\d.,:/-]*\d)?/g) ?? []);
+  const left = new Set(numbers(after).map(joined));
+  return numbers(before).filter(isReference).find((number) => !left.has(joined(number)));
+}
+
+/** "4 January …" is a date whose year was refused. The day and the month are enough to read aloud. */
+const REFUSED_YEAR = /((?<!\d)\d{1,2}(?:st|nd|rd|th)?\s+[\p{L}\p{M}]{2,12}|[\p{L}\p{M}]{2,12}\s+\d{1,2}(?:st|nd|rd|th)?),?\s+…/gu;
+
 /** The same check on a whole plan. The lines read aloud have no blanks, so a strange number leaves them. */
 export function checkPlanFacts(plan: Proposal, source: string, now: Date): { plan: Proposal; strangers: string[] } {
   const isStranger = strangerTo(source, now);
@@ -102,7 +119,7 @@ export function checkPlanFacts(plan: Proposal, source: string, now: Date): { pla
     replaceStrangers(text, isStranger, (number) => {
       strangers.push(number);
       return "…";
-    });
+    }).replace(REFUSED_YEAR, "$1");
   const tasks = plan.tasks.map((task) => {
     const checked = checkFacts(task.action, source, now);
     strangers.push(...checked.strangers);

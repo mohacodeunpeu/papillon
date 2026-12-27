@@ -3,7 +3,7 @@ import { demoProposal } from "@/lib/demo";
 import type { Action, Run } from "@/lib/domain";
 import { answer, approve, begin, openWork, spokenText, startRun } from "@/lib/engine/engine";
 import { buildIcs, parseIcs } from "@/lib/ics";
-import { isWrittenIn, LANGUAGE_CODES, LANGUAGES, matchLanguage, readLanguage } from "@/lib/languages";
+import { asksForLess, isWrittenIn, LANGUAGE_CODES, LANGUAGES, matchLanguage, readLanguage } from "@/lib/languages";
 import { plannerPrompt } from "@/lib/planner";
 import { createClient } from "@/lib/sarvam/client";
 import { decide } from "@/lib/sarvam/decide";
@@ -326,4 +326,28 @@ it("keeps Hindi text intact in a calendar file", () => {
   const file = buildIcs(event);
   expect(file.split("\r\n").every((line) => Buffer.byteLength(line) <= 75)).toBe(true);
   expect(parseIcs(file)?.title).toBe(title);
+});
+
+describe("asking for a shorter text", () => {
+  it.each([
+    "Make the subject shorter",
+    "make it short",
+    "It should be a bit smaller",
+    "I want a short subject",
+    "विषय छोटा कर दो",
+    "शीर्षक छोटं करा",
+    "বিষয়টা ছোট করো",
+    "విషయాన్ని చిన్నగా చేయండి",
+    "சப்ஜெக்ட்டைச் சுருக்குங்கள்",
+    "தலைப்பைச் சிறியதாக்குங்கள்",
+  ])("hears it in %j", (words) => expect(asksForLess(words)).toBe(true));
+
+  it("hears it in the translation too", () => {
+    expect(asksForLess("सब्जेक्ट कम करो", "Make the subject small")).toBe(true);
+  });
+
+  it.each(["Add a short thank you", "Ask for a small discount", "Make it 6 pm", "एक छोटी सी छूट माँगो", "ஒரு சிறிய தள்ளுபடி கேளுங்கள்"])(
+    "does not hear it in %j",
+    (words) => expect(asksForLess(words)).toBe(false),
+  );
 });

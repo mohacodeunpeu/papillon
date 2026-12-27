@@ -10,7 +10,9 @@ import type { PlanLine } from "@/app/api/runs/route";
 import type { AppState } from "@/lib/client";
 import { fillBlank, findBlanks, type Action, type Run } from "@/lib/domain";
 import { spokenText, type AnswerResult } from "@/lib/engine/engine";
-import { isWrittenIn, LANGUAGES, readLanguage, type LanguageCode } from "@/lib/languages";
+import { lostReference } from "@/lib/facts";
+import { isWrittenIn, LANGUAGES, readLanguage, usesScript, type LanguageCode } from "@/lib/languages";
+import { toRawAction } from "@/lib/planner";
 
 /** What the visitor says, in each language. */
 const SCRIPT: Record<LanguageCode, { request: string; doubt: string; yes: string; change: (action: Action) => string }> = {
@@ -229,6 +231,9 @@ async function walk() {
     const [old, changed] = [action, result.action].map((version) => JSON.stringify((version as Record<string, unknown>)[wanted]));
     expect(old !== changed, `${wanted} is still ${old}`);
     expect(wanted !== "subject" || changed!.length < old!.length, `the subject ${old} is not shorter: ${changed}`);
+    expect(!usesScript(language, old!) || usesScript(language, changed!), `${wanted} ${old} changed its language: ${changed}`);
+    const lost = lostReference(toRawAction(action), toRawAction(result.action));
+    expect(!lost, `${lost} is no longer in the action: ${wanted} is now ${changed}`);
     return { value: null, detail: `offered back for approval: ${wanted} ${old} is now ${changed}` };
   }).catch(() => undefined);
 

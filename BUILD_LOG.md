@@ -125,3 +125,27 @@ The day starts at midnight in India, which is 19:30 on 26 December in Paris.
 
 - Home page with a spent budget on a computer and a phone size: no microphone, no overflow, and the guided demo opens
 - Both databases report the same amounts, for the day and for the visitor
+
+## Day 5: 28 December 2026
+
+The day starts at midnight in India, which is 19:30 on 27 December in Paris.
+
+**Built**
+
+- One version with everything that was waiting: one task per worry, the budget notice on the home page, and the Indian languages. It replaces four separate steps with one that was tested as a whole
+- `SUBMISSION.md` is written around the real video: the story, the times measured in that run, and what is not proven
+
+**Found and fixed**
+
+A round on a preview at 19:50, with real Sarvam calls: each language once, then the 20 requests. English, Bengali and Marathi were fine. Hindi, Tamil and Telugu each spoiled the same step, "make the subject shorter".
+
+- The request was only recognised by the English word "short" in the translation of what the user said. When it was not, no length was checked, and a Hindi subject came back as long as before. Code now knows how people ask for this in all six languages
+- The Tamil subject came back in English. A shorter text now has to stay in its language
+- The Telugu subject swapped the account number for the bill number, and the account was then nowhere in the letter. A shorter text can no longer lose a reference, unless the user asks for that
+- Two of these three passed the automatic check, and only reading the log showed them. The check now refuses both
+- A reason was read aloud as "before the 4 January … deadline", because code had refused a wrong year. Now it says "before the 4 January deadline"
+- "Add a short thank you" was taken as a wish for a shorter letter, and refused when the letter grew. It no longer is
+
+**Filmed**
+
+- One real visit to the public site on 27 December at 01:05, in one take: 84 seconds with its captions, not sped up, with synthetic voices. It also shows a weakness of the version that was live then: a second task that only sends the first letter. The version above keeps one task per worry
